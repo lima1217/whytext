@@ -13,39 +13,40 @@ enum SettingsUI {
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general
-    case shortcuts
     case translation
     case providers
-    case prompts
     case memory
     case permissions
-    case updates
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: L10n.t("通用")
-        case .shortcuts: L10n.t("快捷键")
         case .translation: L10n.t("翻译")
         case .providers: L10n.t("服务商")
-        case .prompts: L10n.t("提示词")
         case .memory: L10n.t("阅读记忆")
         case .permissions: L10n.t("权限")
-        case .updates: L10n.t("更新")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: L10n.t("触发方式、界面语言与更新")
+        case .translation: L10n.t("译文语言、字号与提示词")
+        case .providers: L10n.t("模型连接与 API Key")
+        case .memory: L10n.t("最近记录、查词记忆与术语表")
+        case .permissions: L10n.t("系统授权与读取诊断")
         }
     }
 
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
-        case .shortcuts: "command"
         case .translation: "character.bubble.fill"
         case .providers: "server.rack"
-        case .prompts: "text.quote"
         case .memory: "books.vertical.fill"
         case .permissions: "hand.raised.fill"
-        case .updates: "arrow.down.circle.fill"
         }
     }
 }
@@ -80,10 +81,15 @@ struct SettingsPage<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: Spacing.x2_5) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.x2_5) {
                 Text(pane.title)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(AstryxColor.textPrimary)
+                Text(pane.subtitle)
+                    .font(AstryxFont.captionM)
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer()
             }
             .padding(.horizontal, Spacing.x6)
@@ -177,6 +183,34 @@ struct CaptionText: View {
             .font(AstryxFont.captionM)
             .foregroundStyle(AstryxColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Progressive-disclosure header that previews the current setting even while collapsed.
+struct DisclosureSectionHeader: View {
+    var title: String
+    var subtitle: String? = nil
+    var summary: String? = nil
+    var summaryTone: Tone = .neutral
+
+    var body: some View {
+        HStack(spacing: Spacing.x2) {
+            SettingsRowLabel(title, subtitle: subtitle)
+            Spacer(minLength: Spacing.x2)
+            if let summary, !summary.isEmpty {
+                if summaryTone == .danger {
+                    StatusBadge(text: summary, tone: .danger)
+                } else {
+                    Text(summary)
+                        .font(AstryxFont.captionM)
+                        .foregroundStyle(summaryTone == .warning ? AstryxColor.accentText : AstryxColor.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

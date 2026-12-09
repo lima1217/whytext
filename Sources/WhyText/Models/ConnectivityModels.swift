@@ -23,4 +23,5 @@ struct ProviderConnectivityReport: Equatable {
     var apiKey: ConnectivityCheckState
     var model: ConnectivityCheckState
     var message: String
+    var latencyMilliseconds: Int? = nil
 }

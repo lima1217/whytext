@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     private var openPanelTask: Task<Void, Never>?
     private var diagnosticsTask: Task<Void, Never>?
     private let settingsWindowController: SettingsWindowController
+    private let llmClient: LLMClient
     private let connectivityProbe: ProviderConnectivityProbe
     private let translationSession: TranslationSession
     private let selectionAutoPopup: SelectionAutoPopupCoordinator
@@ -60,6 +61,7 @@ final class AppModel: ObservableObject {
         self.panelController = panelController
         self.selectionBubbleController = selectionBubbleController
         self.settingsWindowController = SettingsWindowController()
+        self.llmClient = llmClient
         self.connectivityProbe = ProviderConnectivityProbe(llmClient: llmClient)
         self.translationSession = TranslationSession(promptRunner: PromptRunner(llmClient: llmClient))
         self.selectionAutoPopup = SelectionAutoPopupCoordinator(
@@ -70,6 +72,9 @@ final class AppModel: ObservableObject {
 
         selectionAutoPopup.isPanelVisible = { [weak panelController] in
             panelController?.isVisible ?? false
+        }
+        selectionAutoPopup.onBubbleShown = { [weak self] in
+            self?.prewarmActiveProviderConnection()
         }
 
         BubbleDebugLog.log(
@@ -181,6 +186,17 @@ final class AppModel: ObservableObject {
         hasUsableProvider && accessibilityStatus() == .trusted
     }
 
+    func prewarmActiveProviderConnection() {
+        guard hasUsableProvider, let provider = settingsStore.selectedProvider else { return }
+        llmClient.prewarmConnection(for: provider)
+    }
+
+    func selectProvider(id: UUID) {
+        guard settingsStore.providers.contains(where: { $0.id == id }) else { return }
+        settingsStore.selectedProviderID = id
+        prewarmActiveProviderConnection()
+    }
+
     func openPanelFromMenu() {
         openPanelFromHotKey()
     }
@@ -274,6 +290,7 @@ final class AppModel: ObservableObject {
         panelState.phase = .input
         panelState.inputHint = hint
         panelState.inputNeedsAccessibility = needsAccessibility
+        prewarmActiveProviderConnection()
     }
 
     func submitManualInput(_ text: String, action: PanelAction) {
@@ -429,6 +446,15 @@ final class AppModel: ObservableObject {
             targetLanguage = settingsStore.primaryLanguage
         }
 
+        let matchedGlossary = action == .translate
+            ? GlossaryMatcher.matches(
+                in: preflight.selectedText,
+                entries: readingMemory.glossary,
+                targetLanguage: targetLanguage.rawValue
+            )
+            : []
+        let glossaryHint = action == .translate ? GlossaryMatcher.hint(for: matchedGlossary) : nil
+
         panelState.targetLanguage = action == .translate ? targetLanguage : nil
         panelState.conversation = []
         panelState.followUps = []
@@ -440,6 +466,11 @@ final class AppModel: ObservableObject {
         panelState.noticeMessage = nil
         panelState.isLoading = true
         panelState.activity = nil
+        panelState.requestStartedAt = Date()
+        panelState.chunkProgress = nil
+        panelState.appliedGlossaryCount = matchedGlossary.count
+        panelState.activeProviderName = preflight.provider.name.isEmpty ? nil : preflight.provider.name
+        panelState.activeModelName = preflight.provider.model.isEmpty ? nil : preflight.provider.model
         panelState.resultText = ""
 
         let template: String
@@ -465,13 +496,7 @@ final class AppModel: ObservableObject {
             template: template,
             maxInputCharacters: settingsStore.maxInputCharacters,
             splitLongInput: settingsStore.splitLongInput,
-            glossaryHint: action == .translate
-                ? GlossaryMatcher.hint(for: GlossaryMatcher.matches(
-                    in: preflight.selectedText,
-                    entries: readingMemory.glossary,
-                    targetLanguage: targetLanguage.rawValue
-                ))
-                : nil,
+            glossaryHint: glossaryHint,
             contextHint: contextHint
         )
 
@@ -517,6 +542,9 @@ final class AppModel: ObservableObject {
             onActivity: { [weak self] activity in
                 self?.panelState.activity = activity
             },
+            onProgress: { [weak self] progress in
+                self?.panelState.chunkProgress = progress
+            },
             onPartialResult: { [weak self] partial in
                 self?.panelState.activity = nil
                 self?.panelState.resultText = partial
@@ -527,6 +555,8 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.panelState.isLoading = false
                 self.panelState.activity = nil
+                self.panelState.requestStartedAt = nil
+                self.panelState.chunkProgress = nil
                 switch result {
                 case .success(let conversation):
                     self.panelState.conversation = conversation
@@ -693,6 +723,8 @@ final class AppModel: ObservableObject {
         panelState.noticeMessage = nil
         panelState.isLoading = false
         panelState.activity = nil
+        panelState.requestStartedAt = nil
+        panelState.chunkProgress = nil
         panelState.resultText = entry.resultText
         panelState.conversation = entry.conversation
         panelState.followUps = []
@@ -729,6 +761,7 @@ final class AppModel: ObservableObject {
         panelState.followUps.append(turn)
         panelState.isLoading = true
         panelState.activity = nil
+        panelState.requestStartedAt = Date()
         refitPanel()
 
         translationSession.runFollowUp(
@@ -751,6 +784,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.panelState.isLoading = false
                 self.panelState.activity = nil
+                self.panelState.requestStartedAt = nil
                 switch result {
                 case .success(let answer):
                     // A cancelled question leaves no answer and stays out of the context;
@@ -849,6 +883,14 @@ final class AppModel: ObservableObject {
 
     func openAccessibilitySettings() {
         selectionService.openAccessibilitySettings()
+    }
+
+    func screenRecordingAuthorized() -> Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    func openScreenRecordingSettings() {
+        NSWorkspace.shared.open(ScreenTextRecognizer.screenRecordingSettingsURL)
     }
 
     private func registerHotKeys(main: KeyboardShortcut?, ocr: KeyboardShortcut?) {

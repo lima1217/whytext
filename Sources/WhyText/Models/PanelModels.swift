@@ -23,6 +23,15 @@ struct PanelState: Equatable {
     var noticeMessage: String?
     /// Thinking / searching before visible text arrives; cleared once text streams.
     var activity: LLMActivity?
+    /// When the active request began; drives gentle slow-response feedback before TTFT.
+    var requestStartedAt: Date?
+    /// Multi-chunk progress for long texts (`total > 1`).
+    var chunkProgress: ChunkProgressSnapshot?
+    /// Number of glossary entries applied to this translation.
+    var appliedGlossaryCount: Int = 0
+    /// Provider and model used for the current request (shown as subtle scent).
+    var activeProviderName: String?
+    var activeModelName: String?
     var lastAction: PanelAction?
     var lastInputText: String?
     var phase: PanelPhase = .choose

@@ -24,14 +24,18 @@ panel_src = (UI / "UI/FloatingPanelView.swift").read_text()
 PANEL_SIZES = {n: float(v) for n, v in re.findall(r"static let (\w+FontSize|iconSize): CGFloat = ([\d.]+)", panel_src)}
 
 # A "view" here = one file, which is one screen or one surface in this codebase.
+# Auto-discover every `*SettingsView.swift` so new or merged panes never escape audit.
+SETTINGS_FILES = sorted(
+    {
+        "UI/SettingsDesignSystem.swift",
+        "UI/SettingsView.swift",
+        "UI/HotKeyRecorderView.swift",
+        *(str(p.relative_to(UI)) for p in (UI / "UI").glob("*SettingsView.swift")),
+    }
+)
+
 SURFACES = {
-    "Settings (all panes share chrome)": [
-        "UI/SettingsDesignSystem.swift", "UI/SettingsView.swift", "UI/GeneralSettingsView.swift",
-        "UI/ShortcutsSettingsView.swift", "UI/TranslationSettingsView.swift",
-        "UI/ProvidersSettingsView.swift", "UI/PromptsSettingsView.swift",
-        "UI/MemorySettingsView.swift", "UI/PermissionsSettingsView.swift",
-        "UI/UpdatesSettingsView.swift", "UI/HotKeyRecorderView.swift",
-    ],
+    "Settings (all panes share chrome)": SETTINGS_FILES,
     "Floating panel": ["UI/FloatingPanelView.swift", "UI/DesignControls.swift"],
     "Selection bubble": ["Services/SelectionBubbleController.swift"],
 }
@@ -219,6 +223,35 @@ def main():
         print(f"- {label}: {len(hits)}")
         for h in hits:
             print(f"  ! {h}")
+    print()
+
+    print("## SwiftUI Form layout smells\n")
+    # Wrapping multiple LabeledContent rows inside one TimelineView in a grouped Form
+    # collapses them into a single row and drops native macOS row dividers.
+    timeline_hits = []
+    for rel in SETTINGS_FILES:
+        path = UI / rel
+        lines = path.read_text().splitlines()
+        i = 0
+        while i < len(lines):
+            if "TimelineView(" in lines[i]:
+                depth = lines[i].count("{") - lines[i].count("}")
+                start = i
+                labeled = 0
+                i += 1
+                while i < len(lines) and depth > 0:
+                    depth += lines[i].count("{") - lines[i].count("}")
+                    if re.search(r"\bLabeledContent\b", lines[i]):
+                        labeled += 1
+                    i += 1
+                if labeled >= 2:
+                    timeline_hits.append(f"{path.relative_to(ROOT)}:{start + 1}  TimelineView wraps {labeled} LabeledContent rows")
+            else:
+                i += 1
+    violations += len(timeline_hits)
+    print(f"- TimelineView wrapping multiple Form rows: {len(timeline_hits)}")
+    for h in timeline_hits:
+        print(f"  ! {h}")
     print()
     print(f"Hard violations: {violations}")
     return violations

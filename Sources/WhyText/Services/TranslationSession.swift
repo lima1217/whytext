@@ -41,6 +41,7 @@ final class TranslationSession {
         contextHint: String?,
         onNotice: @escaping @MainActor @Sendable (String?) -> Void,
         onActivity: @escaping @MainActor @Sendable (LLMActivity) -> Void,
+        onProgress: @escaping @MainActor @Sendable (ChunkProgressSnapshot) -> Void = { _ in },
         onPartialResult: @escaping @MainActor @Sendable (String) -> Void,
         onFinished: @escaping @MainActor @Sendable (Result<[ConversationMessage], Error>) -> Void
     ) {
@@ -80,6 +81,7 @@ final class TranslationSession {
                 glossaryHints: chunking.chunks.map(glossaryHint),
                 contextHint: contextHint,
                 onActivity: { activity in await deliver { onActivity(activity) } },
+                onProgress: { snapshot in await deliver { onProgress(snapshot) } },
                 onUpdate: { partial in await deliver { onPartialResult(partial) } }
             )
 

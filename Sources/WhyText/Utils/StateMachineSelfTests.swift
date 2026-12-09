@@ -9,6 +9,8 @@ public enum StateMachineSelfTests {
         try await testLLMClientMapsURLErrorCancelledToCancellationError()
         try await testTranslationSessionCancelModes()
         try await testPromptRunnerSuppressesActivityAfterVisibleText()
+        try await testPromptRunnerReportsChunkProgress()
+        try await testLLMClientPrewarmCooldownRespectsOrigin()
         try testDeletedProviderCannotResurrectAPIKey()
         try await testReadingMemoryClearPreventsStaleLoad()
     }
@@ -172,6 +174,93 @@ public enum StateMachineSelfTests {
 
         expect(output == "Hello", "expected Hello, got \(output)")
         expect(log.entries == ["activity:thinking", "text:Hello"], "late activity after visible text must be suppressed, got \(log.entries)")
+    }
+
+    private static func testPromptRunnerReportsChunkProgress() async throws {
+        let session = makeMockSession { request in
+            let body = #"{"choices":[{"message":{"role":"assistant","content":"chunk"}}]}"#
+            return (200, Data(body.utf8))
+        }
+        let runner = PromptRunner(llmClient: LLMClient(session: session))
+        let provider = LLMProvider(
+            name: "Test",
+            baseURL: "https://example.test",
+            model: "test-model",
+            apiMode: .chatCompletions
+        )
+
+        final class ProgressLog: @unchecked Sendable {
+            private let lock = NSLock()
+            var snapshots: [ChunkProgressSnapshot] = []
+            func append(_ snapshot: ChunkProgressSnapshot) {
+                lock.lock()
+                snapshots.append(snapshot)
+                lock.unlock()
+            }
+        }
+        let log = ProgressLog()
+
+        let output = try await runner.run(
+            template: "{{text}}",
+            chunks: ["part 1", "part 2"],
+            provider: provider,
+            apiKey: "sk-test",
+            enableStreaming: false,
+            onProgress: { snapshot in
+                log.append(snapshot)
+            },
+            onUpdate: { _ in }
+        )
+
+        expect(output == "chunk\n\nchunk", "expected two joined chunks, got \(output)")
+        expect(
+            log.snapshots == [
+                ChunkProgressSnapshot(completed: 0, total: 2),
+                ChunkProgressSnapshot(completed: 1, total: 2),
+                ChunkProgressSnapshot(completed: 2, total: 2),
+            ],
+            "expected monotonic chunk progress snapshots, got \(log.snapshots)"
+        )
+    }
+
+    private static func testLLMClientPrewarmCooldownRespectsOrigin() async throws {
+        final class RequestRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var requests: [URLRequest] = []
+            func append(_ request: URLRequest) {
+                lock.lock()
+                requests.append(request)
+                lock.unlock()
+            }
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return requests.count
+            }
+        }
+        let recorder = RequestRecorder()
+        let session = makeMockSession { request in
+            recorder.append(request)
+            return (200, Data())
+        }
+        let client = LLMClient(session: session)
+        let provider = LLMProvider(
+            name: "Test",
+            baseURL: "https://example.test/v1",
+            model: "test-model",
+            apiMode: .chatCompletions
+        )
+
+        client.prewarmConnection(for: provider)
+        client.prewarmConnection(for: provider)
+        try await Task.sleep(nanoseconds: 120_000_000)
+
+        expect(recorder.count == 1, "prewarm cooldown should send only one HEAD request, got \(recorder.count)")
+        if let first = recorder.requests.first {
+            expect(first.httpMethod == "HEAD", "prewarm must use HEAD, got \(first.httpMethod ?? "nil")")
+            expect(first.url?.absoluteString == "https://example.test/", "prewarm should target origin only, got \(first.url?.absoluteString ?? "nil")")
+            expect(first.value(forHTTPHeaderField: "Authorization") == nil, "prewarm must never send Authorization headers")
+        }
     }
 
     // MARK: - SettingsStore deleted provider API key non-resurrection

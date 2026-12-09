@@ -242,6 +242,7 @@ struct SelectionBubbleBar: View {
                 systemName: "character.bubble",
                 action: onTranslate
             )
+            .help(L10n.t("翻译所选文字"))
             Rectangle()
                 .fill(AstryxColor.border)
                 .frame(width: 1, height: Metrics.dividerHeight)
@@ -251,6 +252,7 @@ struct SelectionBubbleBar: View {
                 systemName: "questionmark.circle",
                 action: onExplain
             )
+            .help(L10n.t("结合上下文解释所选文字"))
         }
         .padding(Metrics.padding)
         .background(bubbleSurface)

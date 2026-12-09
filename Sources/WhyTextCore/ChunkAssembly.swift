@@ -29,6 +29,14 @@ public struct ChunkAssembly: Equatable {
         finished.allSatisfy { $0 }
     }
 
+    public var completedCount: Int {
+        finished.filter { $0 }.count
+    }
+
+    public var totalCount: Int {
+        finished.count
+    }
+
     public var visibleText: String {
         var visible: [String] = []
         for (part, done) in zip(parts, finished) {

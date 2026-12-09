@@ -21,6 +21,7 @@ enum WhyTextCoreSmokeTests {
         testGlossaryMatcher()
         testPanelPlacement()
         testMemoryMarkdownExporter()
+        testMenuBarFormatting()
         try testLocalization()
         print("WhyTextCore smoke tests passed")
     }
@@ -589,6 +590,32 @@ enum WhyTextCoreSmokeTests {
         expect(MemoryMarkdownExporter.fileName(for: String(repeating: "长", count: 100)).count == 80, "names are capped")
     }
 
+    private static func testMenuBarFormatting() {
+        expect(
+            MenuBarFormatting.historyMenuTitle(source: "hello\nworld", result: "你好世界") == "hello world → 你好世界",
+            "history menu flattens newlines and shows source -> result"
+        )
+        expect(
+            MenuBarFormatting.historyMenuTitle(source: "hello", result: "   ") == "hello",
+            "blank result omits arrow"
+        )
+        let longTitle = MenuBarFormatting.historyMenuTitle(
+            source: String(repeating: "a", count: 30),
+            result: String(repeating: "b", count: 30)
+        )
+        expect(longTitle == String(repeating: "a", count: 22) + "… → " + String(repeating: "b", count: 20) + "…",
+               "long source and result truncate independently")
+
+        expect(
+            MenuBarFormatting.providerLabel(name: "DeepSeek", model: "deepseek-chat", untitled: "未命名") == "DeepSeek (deepseek-chat)",
+            "provider label includes model when present"
+        )
+        expect(
+            MenuBarFormatting.providerLabel(name: "  ", model: "", untitled: "Untitled") == "Untitled",
+            "blank provider name falls back to untitled and omits empty model"
+        )
+    }
+
     private static func testLocalization() throws {
         let match = { InterfaceLanguage.match(preferredLanguages: $0) }
         expect(match(["zh-Hans-CN"]) == .simplifiedChinese, "zh-Hans maps to Simplified Chinese")
@@ -650,7 +677,8 @@ enum WhyTextCoreSmokeTests {
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
         guard condition() else {
-            fatalError("Smoke test failed: \(message)")
+            fputs("Smoke test failed: \(message)\n", stderr)
+            exit(1)
         }
     }
 }

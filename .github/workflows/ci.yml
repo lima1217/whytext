@@ -11,25 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build
-        run: |
-          CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache \
-            swift build --cache-path /tmp/swiftpm-cache
-
-      - name: Core smoke tests
-        run: |
-          CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache \
-            swift run WhyTextCoreSmokeTests --cache-path /tmp/swiftpm-cache
-
-      - name: State-machine tests
-        run: |
-          CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache \
-            swift run WhyTextStateMachineTests --cache-path /tmp/swiftpm-cache
-
-      - name: UI audit
-        run: python3 scripts/ux-audit.py
-
-      - name: Shell scripts
-        run: |
-          bash -n scripts/*.sh
-          shellcheck -S warning scripts/*.sh
+      - name: Run checks
+        run: ./scripts/check.sh

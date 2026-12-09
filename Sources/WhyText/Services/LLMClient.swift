@@ -112,6 +112,10 @@ final class LLMClient: @unchecked Sendable {
     /// Provider/model pairs that rejected optional parameters with HTTP 400.
     private var minimalParameterKeys = Set<String>()
     private let minimalParametersLock = NSLock()
+    /// Tracks recent origin activity to rate-limit connection prewarming.
+    private var lastActivityByOrigin: [String: Date] = [:]
+    private let prewarmLock = NSLock()
+    private static let prewarmCooldown: TimeInterval = 45
 
     init(session: URLSession? = nil) {
         if let session {
@@ -121,6 +125,60 @@ final class LLMClient: @unchecked Sendable {
             self.session = Self.makeURLSession()
             self.allowsTransientRetry = true
         }
+    }
+
+    /// Warms DNS + TCP + TLS in URLSession's connection pool before the user
+    /// clicks Translate, trimming real TTFT without sending credentials.
+    func prewarmConnection(for provider: LLMProvider) {
+        guard let originURL = Self.originURL(from: provider.baseURL) else { return }
+        let key = originURL.absoluteString
+        let now = Date()
+
+        prewarmLock.lock()
+        if let last = lastActivityByOrigin[key], now.timeIntervalSince(last) < Self.prewarmCooldown {
+            prewarmLock.unlock()
+            return
+        }
+        lastActivityByOrigin[key] = now
+        prewarmLock.unlock()
+
+        var request = URLRequest(url: originURL)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 3
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+
+        let session = self.session
+        Task.detached(priority: .utility) {
+            _ = try? await session.data(for: request)
+        }
+    }
+
+    private func recordOriginActivity(for url: URL) {
+        guard let originURL = Self.originURL(from: url) else { return }
+        prewarmLock.lock()
+        lastActivityByOrigin[originURL.absoluteString] = Date()
+        prewarmLock.unlock()
+    }
+
+    private static func originURL(from raw: String) -> URL? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return nil
+        }
+        return originURL(from: url)
+    }
+
+    private static func originURL(from url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = host
+        components.port = url.port
+        components.path = "/"
+        return components.url
     }
 
     func complete(prompt: String, provider: LLMProvider, apiKey: String) async throws -> String {
@@ -143,6 +201,7 @@ final class LLMClient: @unchecked Sendable {
         do {
             let adapter = ProviderAdapter(mode: provider.apiMode)
             let url = try adapter.endpointURL(baseURL: provider.baseURL)
+            recordOriginActivity(for: url)
             let makeHTTPRequest = { (minimal: Bool) throws -> URLRequest in
                 var httpRequest = self.makeRequest(url: url, apiKey: apiKey)
                 httpRequest.httpBody = try adapter.requestBody(

@@ -139,9 +139,9 @@ extension Animation {
 
 @MainActor
 enum PanelChromeMotion {
-    static let presentDuration: TimeInterval = 0.24
-    static let dismissDuration: TimeInterval = 0.16
-    static let resizeDuration: TimeInterval = 0.16
+    static let presentDuration: TimeInterval = 0.18
+    static let dismissDuration: TimeInterval = 0.14
+    static let resizeDuration: TimeInterval = 0.14
     /// How far chrome slides as it appears or leaves, toward or away from its anchor.
     static let slideDistance: CGFloat = 6
 

@@ -26,6 +26,8 @@ final class SelectionAutoPopupCoordinator {
 
     /// Returns whether the translation panel is currently visible.
     var isPanelVisible: () -> Bool = { false }
+    /// Called right when the bubble appears; lets the app prewarm the provider connection.
+    var onBubbleShown: (() -> Void)?
 
     init(
         selectionReader: SelectionReader,
@@ -217,6 +219,7 @@ final class SelectionAutoPopupCoordinator {
         let point = NSEvent.mouseLocation
         BubbleDebugLog.log("SHOW bubble at \(point) anchor=\(selection.anchorRect?.debugDescription ?? "nil") textLen=\(trimmed.count)")
         selectionBubbleController.show(at: point, anchorRect: selection.anchorRect)
+        onBubbleShown?()
     }
 
     private func readSelectionForAutoPopup(

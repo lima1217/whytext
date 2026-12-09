@@ -6,34 +6,24 @@ struct MenuBarView: View {
     @EnvironmentObject private var appModel: AppModel
 
     var body: some View {
-        let hotKeyLabel = appModel.settingsStore.hotKeyShortcut?.displayString ?? L10n.t("未设置")
-        let providerName = appModel.settingsStore.selectedProvider?.name ?? L10n.t("未配置")
         let accessibilityReady = appModel.accessibilityStatus() == .trusted
 
         Button {
             appModel.openPanelFromMenu()
         } label: {
-            Label(L10n.t("翻译选中文本") + "  \(hotKeyLabel)", systemImage: "text.cursor")
-        }
-
-        if appModel.hotKeyIssue != nil || appModel.ocrHotKeyIssue != nil {
-            Button {
-                appModel.openSettingsWindow(pane: .shortcuts)
-            } label: {
-                Label(L10n.t("快捷键有冲突…"), systemImage: "exclamationmark.triangle")
-            }
+            Label(L10n.t("翻译选中文本"), systemImage: "text.cursor")
         }
 
         Button {
             appModel.openManualInput()
         } label: {
-            Label(L10n.t("输入文字翻译…"), systemImage: "keyboard")
+            Label(L10n.t("输入文字翻译"), systemImage: "keyboard")
         }
 
         Button {
             appModel.startScreenTextCapture()
         } label: {
-            Label(ocrMenuTitle, systemImage: "text.viewfinder")
+            Label(L10n.t("截图翻译"), systemImage: "text.viewfinder")
         }
 
         if !appModel.historyStore.entries.isEmpty {
@@ -60,22 +50,56 @@ struct MenuBarView: View {
 
         Divider()
 
+        Toggle(isOn: $appModel.settingsStore.autoPopupOnSelection) {
+            Label(L10n.t("显示操作气泡"), systemImage: "text.bubble")
+        }
+
         if appModel.hasUsableProvider {
-            Label(L10n.f("服务商：%@", providerName), systemImage: "network")
+            Menu {
+                ForEach(appModel.settingsStore.providers) { provider in
+                    Button {
+                        appModel.selectProvider(id: provider.id)
+                    } label: {
+                        let title = Self.providerMenuLabel(provider)
+                        if provider.id == appModel.settingsStore.selectedProviderID {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    appModel.openSettingsWindow(pane: .providers)
+                } label: {
+                    Label(L10n.t("管理服务商"), systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                Label(activeProviderMenuTitle, systemImage: "network")
+            }
         } else {
             Button {
                 appModel.openSettingsWindow(pane: .providers)
             } label: {
-                Label(L10n.t("需要 API Key…"), systemImage: "key")
+                Label(L10n.t("需要 API Key"), systemImage: "key")
             }
         }
-        if accessibilityReady {
-            Label(L10n.t("辅助功能已授权"), systemImage: "checkmark.shield")
-        } else {
+
+        if !accessibilityReady {
             Button {
                 appModel.openSettingsWindow(pane: .permissions)
             } label: {
-                Label(L10n.t("需要辅助功能权限…"), systemImage: "exclamationmark.shield")
+                Label(L10n.t("需要辅助功能权限"), systemImage: "exclamationmark.shield")
+            }
+        }
+
+        if appModel.hotKeyIssue != nil || appModel.ocrHotKeyIssue != nil {
+            Button {
+                appModel.openSettingsWindow(pane: .general)
+            } label: {
+                Label(L10n.t("快捷键有冲突"), systemImage: "exclamationmark.triangle")
             }
         }
 
@@ -88,7 +112,7 @@ struct MenuBarView: View {
         Button {
             appModel.openSettingsWindow()
         } label: {
-            Label(L10n.t("设置…"), systemImage: "gearshape")
+            Label(L10n.t("设置"), systemImage: "gearshape")
         }
         .keyboardShortcut(",", modifiers: .command)
 
@@ -108,49 +132,58 @@ struct MenuBarView: View {
             Button {} label: {
                 Label(L10n.f("正在下载更新（%@）…", fraction.formatted(.percent.precision(.fractionLength(0)))), systemImage: "arrow.down.circle")
             }
-                .disabled(true)
+            .disabled(true)
         case .installing:
             Button {} label: {
                 Label(L10n.t("正在安装更新…"), systemImage: "arrow.triangle.2.circlepath")
             }
-                .disabled(true)
+            .disabled(true)
         case .failed:
             Button {
                 checker.openDownloadPage()
             } label: {
-                Label(L10n.t("更新失败，打开下载页…"), systemImage: "exclamationmark.arrow.circlepath")
+                Label(L10n.t("更新失败，打开下载页"), systemImage: "exclamationmark.arrow.circlepath")
             }
         case .idle:
             if checker.canInstallUpdate {
                 Button {
                     checker.installUpdate()
                 } label: {
-                    Label(L10n.f("安装更新 %@…", update.version.description), systemImage: "sparkles")
+                    Label(L10n.f("安装更新 %@", update.version.description), systemImage: "sparkles")
                 }
             } else {
                 Button {
                     checker.openDownloadPage()
                 } label: {
-                    Label(L10n.f("下载新版本 %@…", update.version.description), systemImage: "sparkles")
+                    Label(L10n.f("下载新版本 %@", update.version.description), systemImage: "sparkles")
                 }
             }
         }
     }
 
-    private var ocrMenuTitle: String {
-        if let shortcut = appModel.settingsStore.ocrHotKeyShortcut {
-            return L10n.t("截图翻译…") + "  \(shortcut.displayString)"
+    private var activeProviderMenuTitle: String {
+        guard let provider = appModel.settingsStore.selectedProvider else {
+            return L10n.f("服务商：%@", L10n.t("未配置"))
         }
-        return L10n.t("截图翻译…")
+        let trimmedName = provider.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? L10n.t("未命名") : trimmedName
+        return L10n.f("服务商：%@", name)
+    }
+
+    private static func providerMenuLabel(_ provider: LLMProvider) -> String {
+        MenuBarFormatting.providerLabel(
+            name: provider.name,
+            model: provider.model,
+            untitled: L10n.t("未命名")
+        )
     }
 
     private static let recentMenuLimit = 20
 
     private static func menuTitle(for entry: HistoryEntry) -> String {
-        let flattened = entry.sourceText
-            .split(whereSeparator: \.isNewline)
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespaces)
-        return flattened.count > 36 ? String(flattened.prefix(36)) + "…" : flattened
+        MenuBarFormatting.historyMenuTitle(
+            source: entry.sourceText,
+            result: entry.resultText
+        )
     }
 }

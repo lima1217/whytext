@@ -9,9 +9,8 @@ struct MemorySettingsView: View {
 
     var body: some View {
         SettingsPage(.memory) {
+            recentHistorySection
             recordingSection
-            // Above the glossary, so a long list never pushes them out of sight.
-            exportSection
             glossarySection
         }
     }
@@ -20,8 +19,84 @@ struct MemorySettingsView: View {
         appModel.readingMemory.recordCount > 0 || !appModel.readingMemory.glossary.isEmpty
     }
 
+    // MARK: - Recent history cache
+
+    private var recentHistorySection: some View {
+        Section(L10n.t("最近记录")) {
+            Toggle(isOn: $appModel.settingsStore.saveHistory) {
+                SettingsRowLabel(
+                    L10n.t("保存最近的翻译和解释"),
+                    subtitle: L10n.t("在菜单栏的「最近」里重新打开，相同原文直接复用结果。")
+                )
+            }
+            .toggleStyle(.switch)
+
+            if !appModel.historyStore.entries.isEmpty {
+                LabeledContent(L10n.f("已保存 %@ 条", appModel.historyStore.entries.count.formatted())) {
+                    Button(L10n.t("清除记录")) {
+                        appModel.clearHistory()
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Reading memory
+
+    private var recordingSection: some View {
+        Section(L10n.t("阅读记忆")) {
+            Toggle(isOn: $appModel.settingsStore.saveReadingMemory) {
+                SettingsRowLabel(
+                    L10n.t("记录查过的词和段落"),
+                    subtitle: L10n.t("累计查词次数与来源上下文，重复查词时自动提醒。")
+                )
+            }
+            .toggleStyle(.switch)
+
+            LabeledContent {
+                HStack(spacing: Spacing.x2) {
+                    Button(L10n.t("导出到文件夹…")) {
+                        exportError = nil
+                        appModel.exportReadingMemory { error in
+                            exportError = error
+                        }
+                    }
+                    .disabled(!hasData)
+
+                    Button(L10n.t("清除阅读记忆…")) {
+                        confirmingClear = true
+                    }
+                    .disabled(!hasData)
+                }
+            } label: {
+                CaptionText(text: L10n.f("已记录 %@ 条，只保存在这台 Mac 上。", appModel.readingMemory.recordCount.formatted()))
+            }
+
+            if let exportError {
+                CaptionText(text: exportError)
+            }
+        }
+        .confirmationDialog(
+            L10n.f("清除全部 %@ 条阅读记忆？", appModel.readingMemory.recordCount.formatted()),
+            isPresented: $confirmingClear
+        ) {
+            Button(L10n.t("清除"), role: .destructive) {
+                appModel.clearReadingMemory()
+            }
+        } message: {
+            Text(L10n.t("清除后无法恢复。已导出的文件不受影响。"))
+        }
+    }
+
+    // MARK: - Glossary
+
     private var glossarySection: some View {
-        Section(L10n.t("术语表")) {
+        let count = appModel.readingMemory.glossary.count
+        let headerTitle = count > 0
+            ? L10n.f("术语表（%@）", count.formatted())
+            : L10n.t("术语表")
+
+        return Section(headerTitle) {
             if appModel.readingMemory.glossary.isEmpty {
                 CaptionText(text: L10n.t("在翻译结果上点星标，就能记下这个词的译法；以后翻译到它时会照用。"))
             } else {
@@ -47,49 +122,6 @@ struct MemorySettingsView: View {
         return appModel.readingMemory.glossary
             .filter { query.isEmpty || $0.term.localizedCaseInsensitiveContains(query) || $0.rendering.localizedCaseInsensitiveContains(query) }
             .sorted { $0.term.localizedStandardCompare($1.term) == .orderedAscending }
-    }
-
-    private var recordingSection: some View {
-        Section {
-            Toggle(L10n.t("记录查过的词和段落"), isOn: $appModel.settingsStore.saveReadingMemory)
-                .toggleStyle(.switch)
-            CaptionText(text: L10n.f("已记录 %@ 条，只保存在这台 Mac 上。", appModel.readingMemory.recordCount.formatted()))
-        }
-    }
-
-    private var exportSection: some View {
-        Section {
-            HStack {
-                Button(L10n.t("导出到文件夹…")) {
-                    exportError = nil
-                    appModel.exportReadingMemory { error in
-                        exportError = error
-                    }
-                }
-                .disabled(!hasData)
-
-                Spacer()
-
-                Button(L10n.t("清除阅读记忆…")) {
-                    confirmingClear = true
-                }
-                .disabled(!hasData)
-            }
-
-            if let exportError {
-                CaptionText(text: exportError)
-            }
-        }
-        .confirmationDialog(
-            L10n.f("清除全部 %@ 条阅读记忆？", appModel.readingMemory.recordCount.formatted()),
-            isPresented: $confirmingClear
-        ) {
-            Button(L10n.t("清除"), role: .destructive) {
-                appModel.clearReadingMemory()
-            }
-        } message: {
-            Text(L10n.t("清除后无法恢复。已导出的文件不受影响。"))
-        }
     }
 }
 

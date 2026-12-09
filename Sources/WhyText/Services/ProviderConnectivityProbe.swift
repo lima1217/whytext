@@ -52,16 +52,19 @@ struct ProviderConnectivityProbe {
         probeProvider.model = trimmedModel
 
         do {
+            let startedAt = Date()
             _ = try await llmClient.complete(
                 prompt: "Reply with exactly: OK",
                 provider: probeProvider,
                 apiKey: trimmedAPIKey
             )
+            let elapsedMs = max(1, Int((Date().timeIntervalSince(startedAt) * 1000).rounded()))
 
             report.baseURL = .available
             report.apiKey = .available
             report.model = .available
-            report.message = L10n.t("连通成功")
+            report.latencyMilliseconds = elapsedMs
+            report.message = L10n.f("连通成功（%@ ms）", elapsedMs.formatted())
             return report
         } catch let error as LLMError {
             let message = connectivityErrorMessage(for: error)

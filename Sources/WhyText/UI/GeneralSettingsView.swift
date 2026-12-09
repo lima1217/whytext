@@ -10,10 +10,10 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         SettingsPage(.general) {
-            overviewSection
-            interfaceLanguageSection
-            startupSection
-            historySection
+            readinessSection
+            triggersSection
+            appSection
+            updatesSection
         }
         // The user can flip login items in System Settings while we're open.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -21,34 +21,52 @@ struct GeneralSettingsView: View {
         }
     }
 
-    // MARK: - Getting started
+    // MARK: - Getting started (collapses to one line once ready)
 
-    /// The three things a lookup needs, in the order a new user should do them.
-    /// Once all are ready, the section turns into a one-line reminder of how to use it.
-    private var overviewSection: some View {
+    private var readinessSection: some View {
         let accessibilityReady = appModel.accessibilityStatus() == .trusted
         let providerReady = appModel.hasUsableProvider
         let shortcut = appModel.settingsStore.hotKeyShortcut
         let hotKeyReady = shortcut != nil && appModel.hotKeyIssue == nil
-        let hotKeyText: String = {
-            if let issue = appModel.hotKeyIssue { return issue.isBlocking ? L10n.t("快捷键不可用") : L10n.t("快捷键可能冲突") }
-            return shortcut?.displayString ?? L10n.t("未设置快捷键")
-        }()
+        let allReady = accessibilityReady && providerReady && hotKeyReady
 
         return Section {
-            overviewRow(.permissions,
-                        text: accessibilityReady ? L10n.t("已授权") : L10n.t("需要授权"),
-                        ready: accessibilityReady)
-            overviewRow(.providers,
-                        text: providerReady ? (appModel.settingsStore.selectedProvider?.name ?? "") : L10n.t("需要 API Key"),
-                        ready: providerReady)
-            overviewRow(.shortcuts, text: hotKeyText, ready: hotKeyReady)
-        } footer: {
-            if accessibilityReady && providerReady, let shortcut, hotKeyReady {
-                Text(L10n.f("在任意应用里选中文字，按 %@ 翻译。", shortcut.displayString))
-                    .font(AstryxFont.captionM)
-                    .foregroundStyle(AstryxColor.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if allReady, let shortcut {
+                HStack(spacing: Spacing.x2) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(AstryxColor.accent)
+                        .accessibilityHidden(true)
+                    Text(L10n.f("已就绪：在任意应用里选中文字，按 %@ 即可翻译。", shortcut.displayString))
+                        .font(AstryxFont.body)
+                        .foregroundStyle(AstryxColor.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                overviewRow(
+                    .permissions,
+                    text: accessibilityReady ? L10n.t("已授权") : L10n.t("需要授权"),
+                    ready: accessibilityReady
+                )
+                overviewRow(
+                    .providers,
+                    text: providerReady ? (appModel.settingsStore.selectedProvider?.name ?? "") : L10n.t("需要 API Key"),
+                    ready: providerReady
+                )
+                if !hotKeyReady {
+                    LabeledContent(L10n.t("翻译选中文本")) {
+                        SetupStatus(
+                            text: appModel.hotKeyIssue?.isBlocking == true
+                                ? L10n.t("快捷键不可用")
+                                : (appModel.hotKeyIssue != nil ? L10n.t("快捷键可能冲突") : L10n.t("未设置快捷键")),
+                            ready: false
+                        )
+                    }
+                }
+            }
+        } header: {
+            if !allReady {
+                Text(L10n.t("开始使用"))
             }
         }
     }
@@ -73,25 +91,43 @@ struct GeneralSettingsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Interface language
+    // MARK: - Triggers & shortcuts
 
-    private var interfaceLanguageSection: some View {
-        Section {
+    private var triggersSection: some View {
+        Section(L10n.t("触发方式")) {
+            Toggle(isOn: $appModel.settingsStore.autoPopupOnSelection) {
+                SettingsRowLabel(
+                    L10n.t("选中文本后显示操作气泡"),
+                    subtitle: L10n.t("拖选或双击文字后在旁边弹出翻译和解释按钮。")
+                )
+            }
+            .toggleStyle(.switch)
+
+            LabeledContent(L10n.t("翻译选中文本")) {
+                HotKeyRecorderView(shortcut: $appModel.settingsStore.hotKeyShortcut)
+            }
+            HotKeyIssueRow(issue: appModel.hotKeyIssue)
+
+            LabeledContent(L10n.t("截图翻译")) {
+                HotKeyRecorderView(shortcut: $appModel.settingsStore.ocrHotKeyShortcut)
+            }
+            HotKeyIssueRow(issue: appModel.ocrHotKeyIssue)
+        }
+    }
+
+    // MARK: - Language & startup
+
+    private var appSection: some View {
+        Section(L10n.t("常规")) {
             Picker(L10n.t("界面语言"), selection: $appModel.settingsStore.interfaceLanguage) {
                 ForEach(InterfaceLanguage.allCases) { language in
                     Text(language.displayName).tag(language)
                 }
             }
-        }
-    }
 
-    // MARK: - Startup
-
-    private var startupSection: some View {
-        Section {
             Toggle(L10n.t("登录时自动启动"), isOn: launchAtLoginBinding)
-            .toggleStyle(.switch)
-            .disabled(launchAtLoginState == .unavailable)
+                .toggleStyle(.switch)
+                .disabled(launchAtLoginState == .unavailable)
 
             switch launchAtLoginState {
             case .requiresApproval:
@@ -129,24 +165,98 @@ struct GeneralSettingsView: View {
         )
     }
 
-    // MARK: - History
+    // MARK: - Updates
 
-    private var historySection: some View {
-        Section {
-            Toggle(isOn: $appModel.settingsStore.saveHistory) {
+    private var updatesSection: some View {
+        let checker = appModel.updateChecker
+
+        return Section(L10n.t("更新")) {
+            LabeledContent {
+                HStack(spacing: Spacing.x2) {
+                    if checker.status == .checking {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button(checker.status == .checking ? L10n.t("检查中…") : L10n.t("检查更新")) {
+                        Task { await checker.check() }
+                    }
+                    .disabled(checker.status == .checking)
+                }
+            } label: {
                 SettingsRowLabel(
-                    L10n.t("保存最近的翻译和解释"),
-                    subtitle: L10n.t("可以在菜单栏的「最近」里重新打开。")
+                    L10n.f("当前版本 %@", checker.currentVersion?.description ?? L10n.t("开发版")),
+                    subtitle: updateStatusText(checker)
                 )
             }
-            .toggleStyle(.switch)
 
-            if !appModel.historyStore.entries.isEmpty {
-                LabeledContent(L10n.f("已保存 %@ 条", appModel.historyStore.entries.count.formatted())) {
-                    Button(L10n.t("清除记录")) {
-                        appModel.clearHistory()
+            if let update = checker.availableUpdate {
+                LabeledContent {
+                    HStack(spacing: Spacing.x2) {
+                        Button(checker.canInstallUpdate ? L10n.t("查看更新内容") : L10n.t("前往下载")) {
+                            checker.openDownloadPage()
+                        }
+                        if checker.canInstallUpdate {
+                            Button(L10n.t("安装更新")) {
+                                checker.installUpdate()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(checker.isInstalling)
+                        }
+                    }
+                } label: {
+                    Label {
+                        Text(L10n.f("发现新版本 %@", update.version.description))
+                            .font(AstryxFont.bodyMedium)
+                    } icon: {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(AstryxColor.accent)
                     }
                 }
+            }
+
+            Toggle(L10n.t("每天自动检查更新"), isOn: $appModel.settingsStore.autoCheckForUpdates)
+                .toggleStyle(.switch)
+        }
+    }
+
+    private func updateStatusText(_ checker: UpdateChecker) -> String? {
+        switch checker.installState {
+        case .downloading(let fraction):
+            return L10n.f("正在下载更新（%@）…", fraction.formatted(.percent.precision(.fractionLength(0))))
+        case .installing:
+            return L10n.t("正在安装更新…")
+        case .failed(let message):
+            return L10n.f("更新失败：%@", message)
+        case .idle:
+            break
+        }
+
+        switch checker.status {
+        case .idle, .checking, .updateAvailable:
+            return nil
+        case .upToDate:
+            return L10n.t("已是最新版本")
+        case .failed(let message):
+            return L10n.f("检查失败：%@", message)
+        }
+    }
+}
+
+private struct HotKeyIssueRow: View {
+    var issue: HotKeyIssue?
+
+    var body: some View {
+        if let issue {
+            let tone: Tone = issue.isBlocking ? .danger : .warning
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.x2) {
+                Image(systemName: tone.icon)
+                    .foregroundStyle(tone.color)
+                    .accessibilityHidden(true)
+                Text(issue.message)
+                    .font(AstryxFont.captionM)
+                    .foregroundStyle(AstryxColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
         }
     }

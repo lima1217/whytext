@@ -27,13 +27,10 @@ struct SettingsView: View {
     private var detail: some View {
         switch appModel.settingsPane {
         case .general: GeneralSettingsView(selection: $appModel.settingsPane)
-        case .shortcuts: ShortcutsSettingsView()
         case .translation: TranslationSettingsView()
         case .providers: ProvidersSettingsView()
-        case .prompts: PromptsSettingsView()
         case .memory: MemorySettingsView()
         case .permissions: PermissionsSettingsView()
-        case .updates: UpdatesSettingsView()
         }
     }
 }
@@ -72,7 +69,8 @@ private struct SettingsSidebar: View {
                     SidebarRow(
                         pane: pane,
                         isSelected: pane == selection,
-                        attention: attention(for: pane)
+                        attention: attention(for: pane),
+                        scent: scent(for: pane)
                     ) {
                         selection = pane
                     }
@@ -89,21 +87,36 @@ private struct SettingsSidebar: View {
     /// Panes that need the user's attention get a dot in the sidebar.
     private func attention(for pane: SettingsPane) -> Tone? {
         switch pane {
-        case .shortcuts:
+        case .general:
             if appModel.hotKeyIssue?.isBlocking == true || appModel.ocrHotKeyIssue?.isBlocking == true { return .danger }
             if appModel.settingsStore.hotKeyShortcut == nil || appModel.hotKeyIssue != nil || appModel.ocrHotKeyIssue != nil { return .warning }
+            if appModel.updateChecker.availableUpdate != nil { return .success }
             return nil
-        case .providers:
-            return appModel.hasUsableProvider ? nil : .warning
-        case .prompts:
+        case .translation:
             let store = appModel.settingsStore
             let valid = store.translatePromptTemplate.contains("{{text}}") && store.explainPromptTemplate.contains("{{text}}")
             return valid ? nil : .danger
+        case .providers:
+            return appModel.hasUsableProvider ? nil : .warning
         case .permissions:
             return appModel.accessibilityStatus() == .trusted ? nil : .warning
-        case .updates:
-            return appModel.updateChecker.availableUpdate != nil ? .success : nil
-        case .general, .translation, .memory:
+        case .memory:
+            return nil
+        }
+    }
+
+    /// Quiet trailing cue when a pane needs no attention, giving at-a-glance scent.
+    private func scent(for pane: SettingsPane) -> String? {
+        switch pane {
+        case .providers:
+            guard appModel.hasUsableProvider,
+                  let name = appModel.settingsStore.selectedProvider?.name,
+                  !name.isEmpty else { return nil }
+            return name
+        case .memory:
+            let count = appModel.readingMemory.recordCount
+            return count > 0 ? count.formatted() : nil
+        case .general, .translation, .permissions:
             return nil
         }
     }
@@ -113,6 +126,7 @@ private struct SidebarRow: View {
     var pane: SettingsPane
     var isSelected: Bool
     var attention: Tone?
+    var scent: String?
     var action: () -> Void
 
     @State private var isHovered = false
@@ -126,12 +140,20 @@ private struct SidebarRow: View {
                     .font(AstryxFont.body)
                     .foregroundStyle(isSelected ? Color.white : AstryxColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Spacer(minLength: Spacing.x1)
                 if attention != nil {
                     Circle()
                         .fill(isSelected ? Color.white : AstryxColor.accent)
                         .frame(width: 7, height: 7)
                         .accessibilityHidden(true)
+                } else if let scent {
+                    Text(scent)
+                        .font(AstryxFont.captionM)
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : AstryxColor.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 74, alignment: .trailing)
                 }
             }
             .padding(.horizontal, Spacing.x1_5)
@@ -144,8 +166,9 @@ private struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(pane.subtitle)
         .onHover { isHovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityValue(attention == nil ? "" : L10n.t("需要处理"))
+        .accessibilityValue(attention == nil ? (scent ?? "") : L10n.t("需要处理"))
     }
 }

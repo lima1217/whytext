@@ -1,6 +1,11 @@
 import Foundation
 import WhyTextCore
 
+struct ChunkProgressSnapshot: Equatable, Sendable {
+    var completed: Int
+    var total: Int
+}
+
 final class PromptRunner: Sendable {
     private let llmClient: LLMClient
 
@@ -21,13 +26,16 @@ final class PromptRunner: Sendable {
         glossaryHints: [String?] = [],
         contextHint: String? = nil,
         onActivity: @escaping @Sendable (LLMActivity) async -> Void = { _ in },
+        onProgress: @escaping @Sendable (ChunkProgressSnapshot) async -> Void = { _ in },
         onUpdate: @escaping @Sendable (String) async -> Void
     ) async throws -> String {
         let progress = ChunkProgress(
             count: chunks.count,
             onActivity: onActivity,
+            onProgress: onProgress,
             onUpdate: onUpdate
         )
+        await progress.start()
 
         // Chunks run concurrently (bounded, to stay clear of rate limits) and are shown
         // in order. A failed chunk cancels the rest: a translation with a hole is worse
@@ -184,16 +192,25 @@ private actor ChunkProgress {
     /// Serializes async UI deliveries so actor reentrancy never reorders callbacks.
     private var deliveryTask: Task<Void, Never>?
     private let onActivity: @Sendable (LLMActivity) async -> Void
+    private let onProgress: @Sendable (ChunkProgressSnapshot) async -> Void
     private let onUpdate: @Sendable (String) async -> Void
 
     init(
         count: Int,
         onActivity: @escaping @Sendable (LLMActivity) async -> Void,
+        onProgress: @escaping @Sendable (ChunkProgressSnapshot) async -> Void,
         onUpdate: @escaping @Sendable (String) async -> Void
     ) {
         self.assembly = ChunkAssembly(count: count)
         self.onActivity = onActivity
+        self.onProgress = onProgress
         self.onUpdate = onUpdate
+    }
+
+    func start() {
+        guard assembly.totalCount > 1 else { return }
+        let snapshot = ChunkProgressSnapshot(completed: 0, total: assembly.totalCount)
+        enqueue { [onProgress] in await onProgress(snapshot) }
     }
 
     func activity(_ activity: LLMActivity) {
@@ -210,6 +227,13 @@ private actor ChunkProgress {
 
     func finish(_ text: String, at index: Int) {
         assembly.finish(text, at: index)
+        if assembly.totalCount > 1 {
+            let snapshot = ChunkProgressSnapshot(
+                completed: assembly.completedCount,
+                total: assembly.totalCount
+            )
+            enqueue { [onProgress] in await onProgress(snapshot) }
+        }
         enqueueSend(force: true)
     }
 
@@ -225,9 +249,19 @@ private actor ChunkProgress {
         let text = assembly.visibleText
         guard text != lastSent else { return }
         let now = Date()
-        // Each update re-parses and re-lays-out the whole Markdown result, so
-        // keep the cadence modest; long outputs otherwise grow quadratically.
-        guard force || now.timeIntervalSince(lastUpdate) >= 0.12 else { return }
+        // First visible characters land immediately (0ms) for lowest perceived TTFT.
+        // Afterwards adapt cadence to text length: snappy ~20fps early on, easing off
+        // for very long Markdown outputs so full re-layout stays smooth.
+        let isFirstVisible = !hasVisibleText && !text.isEmpty
+        let throttleInterval: TimeInterval
+        if text.count < 800 {
+            throttleInterval = 0.05
+        } else if text.count < 2000 {
+            throttleInterval = 0.08
+        } else {
+            throttleInterval = 0.12
+        }
+        guard force || isFirstVisible || now.timeIntervalSince(lastUpdate) >= throttleInterval else { return }
         lastUpdate = now
         lastSent = text
         if !text.isEmpty {

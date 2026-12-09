@@ -101,9 +101,14 @@ struct ProvidersSettingsView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(AstryxColor.textSecondary)
                             .frame(width: 18)
-                        Text(template.name)
-                            .font(AstryxFont.bodyMedium)
-                            .foregroundStyle(AstryxColor.textPrimary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(template.name)
+                                .font(AstryxFont.bodyMedium)
+                                .foregroundStyle(AstryxColor.textPrimary)
+                            Text(template.subtitle)
+                                .font(AstryxFont.captionM)
+                                .foregroundStyle(AstryxColor.textSecondary)
+                        }
                         Spacer()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,7 +121,7 @@ struct ProvidersSettingsView: View {
             }
         }
         .padding(.vertical, Spacing.x1_5)
-        .frame(width: 200)
+        .frame(width: 240)
     }
 
     // MARK: - Empty State
@@ -189,6 +194,13 @@ private enum ProviderTemplate: String, CaseIterable, Identifiable {
         }
     }
 
+    var subtitle: String {
+        switch self {
+        case .deepSeek: "deepseek-chat"
+        case .openAI: "gpt-4o-mini"
+        case .custom: L10n.t("兼容 OpenAI 接口的自定义地址")
+        }
+    }
 
     var icon: String {
         switch self {
@@ -221,6 +233,7 @@ private struct ProviderDetailView: View {
 
     @State private var apiKeyDraft: String = ""
     @State private var showAPIKey: Bool = false
+    @State private var showsConnectionDetails: Bool = false
     @State private var isTestingConnectivity = false
     @State private var connectivityReport: ProviderConnectivityReport?
     @State private var autoSaveTask: Task<Void, Never>?
@@ -228,18 +241,7 @@ private struct ProviderDetailView: View {
 
     var body: some View {
         Group {
-            Section {
-                labeledField(title: L10n.t("名称"), placeholder: "DeepSeek", text: $provider.name)
-                labeledField(title: L10n.t("接口地址"), placeholder: "https://api.deepseek.com", text: $provider.baseURL, monospaced: true)
-                labeledField(title: L10n.t("模型"), placeholder: "deepseek-chat", text: $provider.model, monospaced: true)
-
-                Picker(L10n.t("API 格式"), selection: $provider.apiMode) {
-                    ForEach(LLMAPIMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-            }
-
+            // Tier 1: What 90% of users need to get translating — API Key, model, test.
             Section {
                 LabeledContent(L10n.t("API Key")) {
                     HStack(spacing: Spacing.x1_5) {
@@ -290,6 +292,8 @@ private struct ProviderDetailView: View {
                     }
                 }
 
+                labeledField(title: L10n.t("模型"), placeholder: "deepseek-chat", text: $provider.model, monospaced: true)
+
                 if let report = connectivityReport {
                     statusRow(title: L10n.t("接口地址"), state: report.baseURL)
                     statusRow(title: L10n.t("API Key"), state: report.apiKey)
@@ -299,15 +303,39 @@ private struct ProviderDetailView: View {
                         Text(report.message)
                             .font(AstryxFont.captionM)
                             .foregroundStyle(AstryxColor.textSecondary)
+                            .monospacedDigit()
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                }
+            }
+
+            // Tier 2 (Progressive Disclosure): Technical endpoint details stay tucked away
+            // for known presets, and auto-open for custom or misconfigured endpoints.
+            Section {
+                DisclosureGroup(isExpanded: $showsConnectionDetails) {
+                    labeledField(title: L10n.t("名称"), placeholder: "DeepSeek", text: $provider.name)
+                    labeledField(title: L10n.t("接口地址"), placeholder: "https://api.deepseek.com", text: $provider.baseURL, monospaced: true)
+
+                    Picker(L10n.t("API 格式"), selection: $provider.apiMode) {
+                        ForEach(LLMAPIMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                } label: {
+                    DisclosureSectionHeader(
+                        title: L10n.t("连接参数"),
+                        subtitle: L10n.t("名称、接口地址与 API 格式"),
+                        summary: endpointSummary,
+                        summaryTone: provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .warning : .neutral
+                    )
                 }
             }
         }
         .onAppear {
             apiKeyDraft = loadAPIKey()
             connectivityReport = nil
+            showsConnectionDetails = shouldExpandConnectionDetailsByDefault
         }
         .onChange(of: apiKeyDraft) { newValue in
             resetConnectivityTest()
@@ -338,6 +366,23 @@ private struct ProviderDetailView: View {
                 saveAPIKey(trimmed)
             }
         }
+    }
+
+    private var shouldExpandConnectionDetailsByDefault: Bool {
+        let trimmedURL = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedURL.isEmpty { return true }
+        return apiKeyPageURL == nil
+    }
+
+    private var endpointSummary: String {
+        let trimmed = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return L10n.t("未填写")
+        }
+        if let host = URL(string: trimmed)?.host, !host.isEmpty {
+            return host
+        }
+        return trimmed
     }
 
     // MARK: - API Key row
@@ -421,6 +466,9 @@ private struct ProviderDetailView: View {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 self.connectivityReport = report
+                if report.baseURL == .unavailable {
+                    self.showsConnectionDetails = true
+                }
                 self.isTestingConnectivity = false
                 self.connectivityTestTask = nil
             }

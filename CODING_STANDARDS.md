@@ -12,6 +12,7 @@ Judgement rules for reviewing a diff. Mechanical rules live in the checks instea
 ## Behaviour
 
 - **Confirmation only for loss**: a dialog appears only before an action that destroys something the user made and can't get back (§7). Everything else acts at once.
+- **Progressive disclosure**: tuck infrequent or technical settings (prompt templates, raw endpoints/API formats, diagnostics) behind a `DisclosureGroup` whose header summarizes the current value so users can read state without expanding.
 - **States**: a new screen or flow handles empty, loading, error and missing-permission states, or the diff says why one can't occur.
 
 ## Docs

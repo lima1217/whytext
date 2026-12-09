@@ -11,7 +11,9 @@ import WhyTextCore
 /// Optional: `WHYTEXT_SNAPSHOT_LANGS=zh-Hans,en`, `WHYTEXT_SNAPSHOT_SIZES=760x520,820x600`,
 /// `WHYTEXT_SNAPSHOT_APPEARANCES=light,dark`, `WHYTEXT_SNAPSHOT_PSEUDO=1` (stretched English),
 /// `WHYTEXT_SNAPSHOT_PANES=providers,panel,bubble` (settings pane raw values, plus `panel`
-/// for the result panel states and `bubble`; unset captures everything).
+/// for the result panel states and `bubble`; unset captures everything),
+/// `WHYTEXT_SNAPSHOT_READY=1` (seed a demo API key and memory records for ready-state scent),
+/// `WHYTEXT_SNAPSHOT_SETTLE_MS=150` (override per-capture settle wait; default 350).
 @MainActor
 enum UISnapshotHarness {
     static var outputDirectory: URL? {
@@ -25,10 +27,26 @@ enum UISnapshotHarness {
     static func makeModel() -> AppModel {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("whytext-snapshot-\(UUID().uuidString)")
         let store = SettingsStore(apiKeychainStore: APIKeychainStore(service: "WhyText.UISnapshot"))
+        let memory = ReadingMemoryStore(directory: tmp)
+        if env["WHYTEXT_SNAPSHOT_READY"] == "1" {
+            if let providerID = store.selectedProviderID {
+                store.saveAPIKey("sk-snapshot-demo", for: providerID)
+            }
+            memory.append(LookupRecord(
+                date: Date(),
+                sessionID: UUID(),
+                action: "translate",
+                input: .selection,
+                sourceText: "serendipity",
+                resultText: "意外之喜",
+                targetLanguage: "zh-Hans",
+                source: LookupSource(appName: "Safari")
+            ))
+        }
         return AppModel(
             settingsStore: store,
             historyStore: HistoryStore(fileURL: nil),
-            readingMemory: ReadingMemoryStore(directory: tmp)
+            readingMemory: memory
         )
     }
 
@@ -101,6 +119,26 @@ enum UISnapshotHarness {
         result.phase = .result
         result.noticeMessage = L10n.f("第 %@ 次查这个词", 1234.formatted())
 
+        var loading = PanelState()
+        loading.selectedText = result.selectedText
+        loading.lastAction = .translate
+        loading.lastInputText = result.selectedText
+        loading.targetLanguage = .simplifiedChinese
+        loading.activeProviderName = "DeepSeek"
+        loading.isLoading = true
+        loading.phase = .result
+
+        var streaming = PanelState()
+        streaming.selectedText = result.selectedText
+        streaming.resultText = "**意外之喜**：指偶然发生、结果令人愉快"
+        streaming.lastAction = .translate
+        streaming.lastInputText = result.selectedText
+        streaming.targetLanguage = .simplifiedChinese
+        streaming.activeProviderName = "DeepSeek"
+        streaming.chunkProgress = ChunkProgressSnapshot(completed: 1, total: 3)
+        streaming.isLoading = true
+        streaming.phase = .result
+
         var error = PanelState()
         error.selectedText = result.selectedText
         error.lastAction = .translate
@@ -115,7 +153,7 @@ enum UISnapshotHarness {
         input.inputHint = L10n.t("未授权辅助功能，读不到选中文本。可以直接输入或粘贴：")
         input.inputNeedsAccessibility = true
 
-        return [("result", result), ("error", error), ("input", input)]
+        return [("result", result), ("loading", loading), ("streaming", streaming), ("error", error), ("input", input)]
     }
 
     private static func capture<V: View>(_ view: V, size: NSSize?, appearance: NSAppearance?, to url: URL) {
@@ -137,7 +175,8 @@ enum UISnapshotHarness {
         window.orderFrontRegardless()
         hosting.layoutSubtreeIfNeeded()
         // Let SwiftUI settle (first layout pass, async onAppear work).
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        let settleMs = Double(env["WHYTEXT_SNAPSHOT_SETTLE_MS"] ?? "") ?? 350
+        RunLoop.main.run(until: Date().addingTimeInterval(max(0.05, settleMs / 1000)))
         hosting.layoutSubtreeIfNeeded()
 
         let bounds = hosting.bounds

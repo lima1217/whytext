@@ -162,7 +162,12 @@ enum MarkdownRenderer {
             let text = String(attributed[run.range].characters)
             guard !text.isEmpty else { continue }
 
-            let block = blockContext(from: run.presentationIntent)
+            // Direct attribute-type subscripting avoids dynamic-member KeyPath Sendable warnings.
+            let presentationIntent = run[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self]
+            let inlineIntent = run[AttributeScopes.FoundationAttributes.InlinePresentationIntentAttribute.self]
+            let link = run[AttributeScopes.FoundationAttributes.LinkAttribute.self]
+
+            let block = blockContext(from: presentationIntent)
             if let previousBlockID, previousBlockID != block.id {
                 let separator = blockSeparator(from: previousBlockID, to: block)
                 if !separator.isEmpty {
@@ -200,21 +205,21 @@ enum MarkdownRenderer {
 
             let font = font(
                 bodySize: fontSize,
-                inlineIntent: run.inlinePresentationIntent,
+                inlineIntent: inlineIntent,
                 headerLevel: block.headerLevel,
                 isCodeBlock: block.isCodeBlock
             )
-            let isCodeRun = block.isCodeBlock || isCode(run.inlinePresentationIntent)
+            let isCodeRun = block.isCodeBlock || isCode(inlineIntent)
             var attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: isCodeRun ? codeColor(colorMode) : bodyColor(colorMode),
                 .paragraphStyle: paragraphStyle,
             ]
-            if let link = run.link {
+            if let link {
                 attributes[.link] = link
                 attributes[.foregroundColor] = linkColor(colorMode)
             }
-            if isStrikethrough(run.inlinePresentationIntent) {
+            if isStrikethrough(inlineIntent) {
                 attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             }
 

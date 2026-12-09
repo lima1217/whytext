@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Fast local guardrail; enable with: git config core.hooksPath .githooks
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+python3 scripts/ux-audit.py >/dev/null
+bash -n scripts/*.sh
+if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck -S warning scripts/*.sh
+fi

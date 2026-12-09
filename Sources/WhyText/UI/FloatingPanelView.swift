@@ -55,7 +55,7 @@ struct FloatingPanelView: View {
                     Group {
                         content
                     }
-                    .animation(AstryxMotion.smooth, value: contentStateKey)
+                    .animation(AstryxMotion.quick, value: contentStateKey)
 
                     if showsHistoryNote {
                         HistoryNoteRow()
@@ -67,36 +67,29 @@ struct FloatingPanelView: View {
                             .transition(.opacity)
                     }
                 }
-                .animation(AstryxMotion.smooth, value: showsFollowUpField)
+                .animation(AstryxMotion.quick, value: showsFollowUpField)
                 .padding(.top, Spacing.x3)
                 .padding(.horizontal, PanelTokens.horizontalPadding)
                 .padding(.bottom, PanelTokens.bottomPadding)
 
-                if let noticeText, !noticeText.isEmpty {
+                if let footerMeta = footerMetaRow {
                     Label {
-                        Text(noticeText)
+                        Text(footerMeta.text)
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: "info.circle")
+                        Image(systemName: footerMeta.icon)
                     }
                     .font(.system(size: PanelTokens.metaFontSize))
                     .foregroundStyle(AstryxColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, PanelTokens.horizontalPadding + Spacing.x1)
                     .padding(.top, -Spacing.x2)
-                        .padding(.bottom, PanelTokens.bottomPadding)
-                        .accessibilityAddTraits(.updatesFrequently)
-                        .transition(
-                            MotionPreference.reduceMotion
-                                ? .opacity
-                                : .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: 8)),
-                                    removal: .opacity.combined(with: .offset(y: -12))
-                                )
-                        )
+                    .padding(.bottom, PanelTokens.bottomPadding)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .transition(.opacity)
                 }
             }
-            .animation(AstryxMotion.smooth, value: noticeText)
+            .animation(AstryxMotion.quick, value: footerMetaRow?.text)
         }
         .offset(x: shakeOffset)
         .tint(AstryxColor.accent)
@@ -126,13 +119,8 @@ struct FloatingPanelView: View {
     }
 
     private var panelContentTransition: AnyTransition {
-        if MotionPreference.reduceMotion {
-            return .opacity
-        }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 8)),
-            removal: .opacity.combined(with: .offset(y: -12))
-        )
+        // Pure opacity swap avoids vertical jump when first streamed tokens arrive.
+        .opacity
     }
 
     private var resultView: some View {
@@ -142,6 +130,11 @@ struct FloatingPanelView: View {
                     MarkdownTextView(markdown: displayText, fontSize: fontSize)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
+                        StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
+                            .transition(.opacity)
+                    }
 
                     ForEach(appModel.panelState.followUps) { turn in
                         FollowUpTurnView(turn: turn, fontSize: fontSize)
@@ -185,9 +178,28 @@ struct FloatingPanelView: View {
 
     private var loadingView: some View {
         VStack(alignment: .leading, spacing: Spacing.x2_5) {
-            skeletonBar(widthRatio: 1.0)
-            skeletonBar(widthRatio: 0.82)
-            skeletonBar(widthRatio: 0.6)
+            HStack(spacing: Spacing.x2) {
+                LoadingStageLabel(
+                    action: appModel.panelState.lastAction ?? .translate,
+                    activity: appModel.panelState.activity,
+                    targetLanguage: appModel.panelState.targetLanguage,
+                    providerName: appModel.panelState.activeProviderName,
+                    chunkProgress: appModel.panelState.chunkProgress,
+                    startedAt: appModel.panelState.requestStartedAt
+                )
+                Spacer(minLength: 0)
+                PanelIconButton(systemName: "stop.circle", label: L10n.t("停止")) {
+                    appModel.cancelCurrentRequest()
+                }
+            }
+
+            if let progress = appModel.panelState.chunkProgress, progress.total > 1 {
+                ChunkProgressBar(completed: progress.completed, total: progress.total)
+            }
+
+            ForEach(Array(skeletonLineRatios.enumerated()), id: \.offset) { _, ratio in
+                skeletonBar(widthRatio: ratio)
+            }
         }
         .frame(
             minWidth: PanelTokens.minWidth - PanelTokens.cardPadding * 2,
@@ -196,9 +208,24 @@ struct FloatingPanelView: View {
             alignment: .top
         )
         .panelCard()
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// Size the skeleton to match the source length so the panel rarely jumps on TTFT.
+    private var skeletonLineRatios: [CGFloat] {
+        let count = appModel.panelState.selectedText.count
+        switch count {
+        case ..<25:
+            return [0.56]
+        case 25..<100:
+            return [0.92, 0.54]
+        case 100..<320:
+            return [1.0, 0.86, 0.60]
+        default:
+            return [1.0, 0.94, 0.86, 0.62]
+        }
     }
 
     private func skeletonBar(widthRatio: CGFloat) -> some View {
@@ -304,14 +331,56 @@ struct FloatingPanelView: View {
         !appModel.panelState.resultText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var noticeText: String? {
-        guard let notice = appModel.panelState.noticeMessage?
+    private struct FooterMeta: Equatable {
+        var icon: String
+        var text: String
+    }
+
+    private var footerMetaRow: FooterMeta? {
+        if let notice = appModel.panelState.noticeMessage?
             .trimmingCharacters(in: .whitespacesAndNewlines),
-            !notice.isEmpty,
-            !appModel.panelState.isLoading else {
+           !notice.isEmpty {
+            // Avoid duplicating the live chunk progress bar during loading, while
+            // still showing truncation notices immediately.
+            let hidesChunkNotice = appModel.panelState.isLoading
+                && (appModel.panelState.chunkProgress?.total ?? 0) > 1
+            if !hidesChunkNotice {
+                return FooterMeta(icon: "info.circle", text: notice)
+            }
+        }
+
+        guard !appModel.panelState.isLoading,
+              hasResult,
+              appModel.panelState.errorMessage?.isEmpty ?? true else {
             return nil
         }
-        return notice
+
+        if appModel.panelState.lastAction == .translate,
+           appModel.panelState.appliedGlossaryCount > 0 {
+            return FooterMeta(
+                icon: "star.fill",
+                text: L10n.f("已套用 %@ 条术语", appModel.panelState.appliedGlossaryCount.formatted())
+            )
+        }
+
+        if appModel.panelState.lastAction == .explain,
+           let source = appModel.panelState.lookupSource {
+            let hasSentence = !(source.sentence?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let appName = source.appName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if hasSentence && !appName.isEmpty {
+                return FooterMeta(icon: "text.quote", text: L10n.f("已结合「%@」的所在句子上下文", appName))
+            } else if hasSentence {
+                return FooterMeta(icon: "text.quote", text: L10n.t("已结合所在句子上下文"))
+            } else if !appName.isEmpty {
+                return FooterMeta(icon: "app", text: L10n.f("来源应用：%@", appName))
+            }
+        }
+
+        return nil
+    }
+
+    private var noticeText: String? {
+        footerMetaRow?.text
     }
 
     private var displayText: String {
@@ -522,7 +591,11 @@ struct FloatingPanelTitlebarView: View {
         switch appModel.panelState.activity {
         case .thinking: return L10n.t("思考中")
         case .searching: return L10n.t("搜索中")
-        case nil: return nil
+        case nil:
+            if let progress = appModel.panelState.chunkProgress, progress.total > 1 {
+                return L10n.f("%@ / %@", progress.completed.formatted(), progress.total.formatted())
+            }
+            return nil
         }
     }
 
@@ -567,6 +640,155 @@ private struct PanelIconButton: View {
         .buttonStyle(.quietIcon)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Loading & streaming feedback
+
+/// Progressive stage text before the first token arrives, so waiting feels active
+/// rather than stalled.
+private struct LoadingStageLabel: View {
+    var action: PanelAction
+    var activity: LLMActivity?
+    var targetLanguage: TranslationLanguage?
+    var providerName: String?
+    var chunkProgress: ChunkProgressSnapshot?
+    var startedAt: Date?
+
+    var body: some View {
+        if let startedAt {
+            TimelineView(.periodic(from: startedAt, by: 0.5)) { context in
+                stageText(elapsed: context.date.timeIntervalSince(startedAt))
+            }
+        } else {
+            stageText(elapsed: 0)
+        }
+    }
+
+    private func stageText(elapsed: TimeInterval) -> some View {
+        HStack(spacing: Spacing.x1_5) {
+            StreamingPulseDot()
+            Text(message(elapsed: elapsed))
+                .font(.system(size: PanelTokens.metaFontSize, weight: .medium))
+                .foregroundStyle(AstryxColor.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private func message(elapsed: TimeInterval) -> String {
+        if let activity {
+            switch activity {
+            case .searching:
+                return L10n.t("正在联网搜索相关背景…")
+            case .thinking:
+                return L10n.t("模型正在思考…")
+            }
+        }
+        if let progress = chunkProgress, progress.total > 1 {
+            return L10n.f(
+                "已分 %1$@ 段并行处理，已完成 %2$@ / %3$@ 段",
+                progress.total.formatted(),
+                progress.completed.formatted(),
+                progress.total.formatted()
+            )
+        }
+        if elapsed >= 2.5 {
+            return L10n.t("模型响应较慢，仍在等待首字…")
+        }
+        switch action {
+        case .translate:
+            if let target = targetLanguage?.displayName {
+                if let providerName, !providerName.isEmpty {
+                    return L10n.f("正在用 %1$@ 译为「%2$@」…", providerName, target)
+                }
+                return L10n.f("正在译为「%@」…", target)
+            }
+            return L10n.t("正在翻译…")
+        case .explain:
+            if let providerName, !providerName.isEmpty {
+                return L10n.f("正在用 %@ 解释…", providerName)
+            }
+            return L10n.t("正在解释…")
+        }
+    }
+}
+
+/// Shown below streamed text while the answer is still arriving.
+private struct StreamingIndicatorRow: View {
+    var chunkProgress: ChunkProgressSnapshot?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.x1_5) {
+            if let progress = chunkProgress, progress.total > 1 {
+                ChunkProgressBar(completed: progress.completed, total: progress.total)
+            }
+            HStack(spacing: Spacing.x1_5) {
+                StreamingPulseDot()
+                Text(label)
+                    .font(.system(size: PanelTokens.metaFontSize))
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.top, Spacing.x1)
+    }
+
+    private var label: String {
+        if let progress = chunkProgress, progress.total > 1 {
+            return L10n.f(
+                "正在生成，已完成 %1$@ / %2$@ 段",
+                progress.completed.formatted(),
+                progress.total.formatted()
+            )
+        }
+        return L10n.t("正在生成…")
+    }
+}
+
+private struct ChunkProgressBar: View {
+    var completed: Int
+    var total: Int
+
+    private var fraction: CGFloat {
+        guard total > 0 else { return 0 }
+        // Show a tiny leading sliver at 0 completed so the bar reads as active immediately.
+        let raw = CGFloat(completed) / CGFloat(total)
+        return min(max(raw, 0.08), 1.0)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(AstryxColor.overlayHover)
+                Capsule(style: .continuous)
+                    .fill(AstryxColor.accent)
+                    .frame(width: geo.size.width * fraction)
+                    .animation(AstryxMotion.quick, value: completed)
+            }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Subtle accent pulse indicating an active stream; stays static under Reduce Motion.
+private struct StreamingPulseDot: View {
+    @State private var dimmed = false
+
+    var body: some View {
+        Circle()
+            .fill(AstryxColor.accent)
+            .frame(width: 6, height: 6)
+            .opacity(MotionPreference.reduceMotion ? 0.85 : (dimmed ? 0.3 : 1.0))
+            .onAppear {
+                guard !MotionPreference.reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                    dimmed = true
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -682,6 +904,12 @@ private struct SourceTextDisclosure: View {
                             .truncationMode(.tail)
                     }
                     Spacer(minLength: 0)
+                    if text.count >= 80 {
+                        Text(L10n.f("%@ 字", text.count.formatted()))
+                            .font(.system(size: PanelTokens.metaFontSize))
+                            .monospacedDigit()
+                            .foregroundStyle(AstryxColor.textSecondary)
+                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
