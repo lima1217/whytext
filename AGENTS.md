@@ -2,10 +2,11 @@
 
 macOS menu bar app (SwiftUI + AppKit, SwiftPM). `Sources/WhyTextCore` holds pure logic and interface strings; `Sources/WhyText` holds the app and UI.
 
-## Checks
+## Checks & git
 
 - `./scripts/check.sh` — single source of truth for local checks (build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
 - Optional fast pre-commit guardrail: `git config core.hooksPath .githooks`.
+- **After code changes**: once `./scripts/check.sh` passes, proactively commit and push.
 
 ## Where things live
 
