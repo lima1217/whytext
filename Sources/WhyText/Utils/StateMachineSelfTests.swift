@@ -437,10 +437,49 @@ public enum StateMachineSelfTests {
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
             expect((json["instructions"] as? String)?.contains("核心原则") == true, "responses payload must carry instructions at top level")
             expect(json["input"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "responses input must carry only wrapped source text")
-            expect(json["temperature"] as? Double == 0.2, "responses translate request should set temperature 0.2")
+            expect(json["temperature"] as? Double == 0.5, "non-DeepSeek responses translate request should default to temperature 0.5")
             expect((json["reasoning"] as? [String: Any])?["effort"] as? String == "none", "responses translate request should disable reasoning")
         } else {
             fail("failed to decode captured responses payload")
+        }
+
+        // DeepSeek defaults to 1.2 (by baseURL or model name), omits temperature in thinking explain mode,
+        // and honors manual per-provider overrides on both API modes.
+        let deepSeekProvider = LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-chat", apiMode: .chatCompletions)
+        expect(deepSeekProvider.effectiveTranslationTemperature == 1.2, "DeepSeek provider should default to 1.2")
+        let gatewayDeepSeek = LLMProvider(name: "Gateway", baseURL: "https://openrouter.ai/api", model: "deepseek/deepseek-chat", apiMode: .chatCompletions)
+        expect(gatewayDeepSeek.effectiveTranslationTemperature == 1.2, "DeepSeek model on third-party gateway should default to 1.2")
+        let customTempProvider = LLMProvider(
+            name: "RespCustom",
+            baseURL: "https://example.test",
+            model: "test-model",
+            apiMode: .responses,
+            translationTemperature: 1.34
+        )
+        expect(customTempProvider.effectiveTranslationTemperature == 1.3, "custom temperature should normalize to 0.1 steps")
+
+        _ = try await chatClient.complete(request: translateRequest, provider: deepSeekProvider, apiKey: "sk-test")
+        if let body = chatCapture.get(),
+           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            expect(json["temperature"] as? Double == 1.2, "DeepSeek chat translate should send temperature 1.2")
+        } else {
+            fail("failed to decode DeepSeek translate payload")
+        }
+
+        _ = try await chatClient.complete(request: explainRequest, provider: deepSeekProvider, apiKey: "sk-test")
+        if let body = chatCapture.get(),
+           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            expect(json["temperature"] == nil, "DeepSeek explain with thinking enabled should omit temperature")
+        } else {
+            fail("failed to decode DeepSeek explain payload")
+        }
+
+        _ = try await responsesClient.complete(request: translateRequest, provider: customTempProvider, apiKey: "sk-test")
+        if let body = responsesCapture.get(),
+           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            expect(json["temperature"] as? Double == 1.3, "responses translate should honor custom provider temperature")
+        } else {
+            fail("failed to decode custom-temperature responses payload")
         }
 
         // Responses explain keeps temperature unset, and translate 400 fallback stays scoped to translate mode.
@@ -473,7 +512,7 @@ public enum StateMachineSelfTests {
         _ = try await scopedClient.complete(request: explainRequest, provider: responsesProvider, apiKey: "sk-test")
         let recorded = scopedMock.all()
         expect(recorded.count == 3, "translate should retry once without temperature and explain should run once")
-        expect(recorded[0]["temperature"] as? Double == 0.2, "first translate attempt should include temperature 0.2")
+        expect(recorded[0]["temperature"] as? Double == 0.5, "first translate attempt should include default temperature 0.5")
         expect(recorded[1]["temperature"] == nil, "minimal translate fallback should drop temperature")
         expect(recorded[2]["temperature"] == nil, "responses explain must not send temperature")
         expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")

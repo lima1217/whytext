@@ -364,7 +364,7 @@ final class LLMClient: @unchecked Sendable {
                 httpRequest.httpBody = try adapter.requestBody(
                     from: request,
                     stream: false,
-                    baseURL: provider.baseURL,
+                    provider: provider,
                     minimal: minimal
                 )
                 return httpRequest
@@ -450,7 +450,7 @@ final class LLMClient: @unchecked Sendable {
                         httpRequest.httpBody = try adapter.requestBody(
                             from: request,
                             stream: true,
-                            baseURL: provider.baseURL,
+                            provider: provider,
                             minimal: minimal
                         )
                         return httpRequest
@@ -774,7 +774,7 @@ private enum ProviderAdapter {
     }
 
     /// `minimal` drops every optional knob for models or proxies that reject them.
-    func requestBody(from request: UnifiedTranslationRequest, stream: Bool, baseURL: String, minimal: Bool = false) throws -> Data {
+    func requestBody(from request: UnifiedTranslationRequest, stream: Bool, provider: LLMProvider, minimal: Bool = false) throws -> Data {
         if minimal {
             switch self {
             case .chatCompletions:
@@ -802,24 +802,35 @@ private enum ProviderAdapter {
             // off for translation. The chat endpoint's knob is binary, so keep it
             // enabled for explanation instead of an effort level.
             let thinking: ThinkingConfig?
-            if Self.supportsThinkingToggle(baseURL: baseURL) {
+            if Self.supportsThinkingToggle(baseURL: provider.baseURL) {
                 thinking = ThinkingConfig(type: request.mode == .explain ? "enabled" : "disabled")
             } else {
                 thinking = nil
             }
+            // DeepSeek's sharper distribution prefers higher translation temperature
+            // (default 1.2) while non-DeepSeek endpoints default to 0.5; thinking mode
+            // ignores temperature, so omit it there.
+            let temperature: Double?
+            if request.mode == .translate {
+                temperature = provider.effectiveTranslationTemperature
+            } else if thinking?.type == "enabled" {
+                temperature = nil
+            } else {
+                temperature = LLMProvider.defaultStandardTranslationTemperature
+            }
             let body = ChatCompletionsRequest(
                 model: request.model,
                 messages: Self.chatMessages(for: request),
-                temperature: 0.2,
+                temperature: temperature,
                 stream: stream,
                 thinking: thinking
             )
             return try JSONEncoder().encode(body)
         case .responses:
-            // Translation is latency-sensitive and needs no reasoning; a low
-            // temperature suppresses bilingual token slips (e.g. an English word
-            // leaking into Chinese output). Explanation uses high reasoning effort,
-            // where OpenAI rejects `temperature`, so leave it unset there.
+            // Translation is latency-sensitive and needs no reasoning; apply the
+            // provider's translation temperature (default 1.2 for DeepSeek, 0.5
+            // otherwise). Explanation uses high reasoning effort, where OpenAI
+            // rejects `temperature`, so leave it unset there.
             let isTranslate = request.mode == .translate
             let effort = isTranslate ? "none" : "high"
             let payload = Self.responsesPayload(for: request, supportsWebSearch: true)
@@ -827,7 +838,7 @@ private enum ProviderAdapter {
                 model: request.model,
                 instructions: payload.instructions,
                 input: payload.input,
-                temperature: isTranslate ? 0.2 : nil,
+                temperature: isTranslate ? provider.effectiveTranslationTemperature : nil,
                 stream: stream,
                 reasoning: ReasoningConfig(effort: effort),
                 tools: request.enableWebSearch ? [ResponsesTool(type: "web_search")] : nil

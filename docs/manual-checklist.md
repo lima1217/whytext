@@ -37,6 +37,7 @@ Use this checklist before replacing the local app in `/Applications`.
 
 - Add a provider from a template with the button next to the picker (templates show their default model/endpoint cue), switch provider, and remove the current one: a dialog asks first and says the API key is deleted too.
 - With an empty key on DeepSeek or OpenAI, 获取 API Key opens the provider's key page. Paste an API key, show/hide it, and confirm it shows 已保存到钥匙串. Clear it.
+- Confirm 翻译温度 defaults to 1.2 on DeepSeek and 0.5 on other providers, adjusts in 0.1 steps from 0.0 to 1.5, shows 恢复默认 when customized, and persists per provider.
 - Confirm 连接参数 (name, Base URL, API format) starts collapsed for known presets with the host summary visible, and auto-expands for custom/empty endpoints or Base URL failures.
 - Run 测试连接: a spinner shows while testing, then each row reports its result along with latency in ms on success.
 

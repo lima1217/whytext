@@ -293,6 +293,9 @@ extension L10n {
         "边生成边显示，减少等待感。": "Show words as they arrive to reduce waiting.",
         "连接参数": "Connection",
         "长文本与传输": "Long Text & Streaming",
+        "恢复默认": "Restore Default",
+        "翻译温度": "Translation Temperature",
         "默认": "Default",
+        "默认 %@，越低越稳，越高越灵活。": "Default %@. Lower is steadier; higher is freer.",
     ]
 }

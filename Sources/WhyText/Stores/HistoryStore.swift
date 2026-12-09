@@ -19,6 +19,9 @@ struct HistoryCacheKey: Codable, Equatable {
     /// The selection's surroundings sent with an explanation: the same word in
     /// another sentence asks again.
     var contextHint: String?
+    /// Translation temperature used for the request, so adjusting temperature
+    /// asks again instead of returning a cached result from an earlier setting.
+    var temperature: Double?
 }
 
 struct HistoryEntry: Codable, Identifiable, Equatable {

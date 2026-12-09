@@ -497,7 +497,8 @@ final class AppModel: ObservableObject {
             maxInputCharacters: settingsStore.maxInputCharacters,
             splitLongInput: settingsStore.splitLongInput,
             glossaryHint: glossaryHint,
-            contextHint: contextHint
+            contextHint: contextHint,
+            temperature: action == .translate ? preflight.provider.effectiveTranslationTemperature : nil
         )
 
         let lookup = PendingLookup(

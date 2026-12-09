@@ -634,7 +634,12 @@ struct LLMProvider: Identifiable, Codable, Hashable {
         case model
         case apiMode
         case apiKey
+        case translationTemperature
     }
+
+    static let translationTemperatureRange: ClosedRange<Double> = 0.0...1.5
+    static let defaultDeepSeekTranslationTemperature = 1.2
+    static let defaultStandardTranslationTemperature = 0.5
 
     var id: UUID
     var name: String
@@ -642,14 +647,42 @@ struct LLMProvider: Identifiable, Codable, Hashable {
     var model: String
     var apiMode: LLMAPIMode
     var apiKey: String
+    /// Optional manual override for translation temperature; nil uses `defaultTranslationTemperature`.
+    var translationTemperature: Double?
 
-    init(id: UUID = UUID(), name: String, baseURL: String, model: String, apiMode: LLMAPIMode, apiKey: String = "") {
+    var isDeepSeek: Bool {
+        baseURL.lowercased().contains("deepseek") || model.lowercased().contains("deepseek")
+    }
+
+    var defaultTranslationTemperature: Double {
+        isDeepSeek ? Self.defaultDeepSeekTranslationTemperature : Self.defaultStandardTranslationTemperature
+    }
+
+    var effectiveTranslationTemperature: Double {
+        Self.normalizedTemperature(translationTemperature ?? defaultTranslationTemperature)
+    }
+
+    static func normalizedTemperature(_ value: Double) -> Double {
+        let clamped = min(max(value, translationTemperatureRange.lowerBound), translationTemperatureRange.upperBound)
+        return (clamped * 10).rounded() / 10
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        baseURL: String,
+        model: String,
+        apiMode: LLMAPIMode,
+        apiKey: String = "",
+        translationTemperature: Double? = nil
+    ) {
         self.id = id
         self.name = name
         self.baseURL = baseURL
         self.model = model
         self.apiMode = apiMode
         self.apiKey = apiKey
+        self.translationTemperature = translationTemperature.map(Self.normalizedTemperature)
     }
 
     init(from decoder: Decoder) throws {
@@ -660,6 +693,8 @@ struct LLMProvider: Identifiable, Codable, Hashable {
         self.model = try container.decode(String.self, forKey: .model)
         self.apiMode = try container.decode(LLMAPIMode.self, forKey: .apiMode)
         self.apiKey = try container.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        self.translationTemperature = try container.decodeIfPresent(Double.self, forKey: .translationTemperature)
+            .map(Self.normalizedTemperature)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -669,6 +704,7 @@ struct LLMProvider: Identifiable, Codable, Hashable {
         try container.encode(baseURL, forKey: .baseURL)
         try container.encode(model, forKey: .model)
         try container.encode(apiMode, forKey: .apiMode)
+        try container.encodeIfPresent(translationTemperature, forKey: .translationTemperature)
     }
 }
 

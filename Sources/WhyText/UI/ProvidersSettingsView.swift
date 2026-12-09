@@ -294,6 +294,8 @@ private struct ProviderDetailView: View {
 
                 labeledField(title: L10n.t("模型"), placeholder: "deepseek-chat", text: $provider.model, monospaced: true)
 
+                temperatureRow
+
                 if let report = connectivityReport {
                     statusRow(title: L10n.t("接口地址"), state: report.baseURL)
                     statusRow(title: L10n.t("API Key"), state: report.apiKey)
@@ -432,6 +434,51 @@ private struct ProviderDetailView: View {
     }
 
     // MARK: - Helpers
+
+    private var temperatureRow: some View {
+        let defaultText = provider.defaultTranslationTemperature.formatted(.number.precision(.fractionLength(1)))
+        let currentText = provider.effectiveTranslationTemperature.formatted(.number.precision(.fractionLength(1)))
+
+        return LabeledContent {
+            HStack(spacing: Spacing.x2) {
+                Slider(value: temperatureBinding, in: LLMProvider.translationTemperatureRange, step: 0.1)
+                    .frame(width: 140)
+                    .accessibilityLabel(L10n.t("翻译温度"))
+
+                Text(currentText)
+                    .font(AstryxFont.captionM)
+                    .monospacedDigit()
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .frame(width: 28, alignment: .trailing)
+
+                if provider.translationTemperature != nil {
+                    Button(L10n.t("恢复默认")) {
+                        provider.translationTemperature = nil
+                    }
+                    .controlSize(.small)
+                }
+            }
+        } label: {
+            SettingsRowLabel(
+                L10n.t("翻译温度"),
+                subtitle: L10n.f("默认 %@，越低越稳，越高越灵活。", defaultText)
+            )
+        }
+    }
+
+    private var temperatureBinding: Binding<Double> {
+        Binding(
+            get: { provider.effectiveTranslationTemperature },
+            set: { newValue in
+                let normalized = LLMProvider.normalizedTemperature(newValue)
+                if normalized == provider.defaultTranslationTemperature {
+                    provider.translationTemperature = nil
+                } else {
+                    provider.translationTemperature = normalized
+                }
+            }
+        )
+    }
 
     /// Monospaced: endpoint URLs and model IDs are code; fixed-width makes typos visible.
     private func labeledField(
