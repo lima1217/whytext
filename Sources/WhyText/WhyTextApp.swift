@@ -8,16 +8,20 @@ public enum WhyTextAppLauncher {
     }
 }
 
+@MainActor
 struct WhyTextApp: App {
-    @StateObject private var appModel = AppModel()
+    @StateObject private var appModel: AppModel
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
+        let model: AppModel
         if UISnapshotHarness.isActive {
-            let model = UISnapshotHarness.makeModel()
-            _appModel = StateObject(wrappedValue: model)
+            model = UISnapshotHarness.makeModel()
             DispatchQueue.main.async { UISnapshotHarness.run(model: model) }
+        } else {
+            model = AppModel()
         }
+        _appModel = StateObject(wrappedValue: model)
     }
 
     var body: some Scene {
