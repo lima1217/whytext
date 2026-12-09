@@ -4,7 +4,7 @@ macOS menu bar app (SwiftUI + AppKit, SwiftPM). `Sources/WhyTextCore` holds pure
 
 ## Checks
 
-- `./scripts/check.sh` — single source of truth shared with CI (build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
+- `./scripts/check.sh` — single source of truth for local checks (build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
 - Optional fast pre-commit guardrail: `git config core.hooksPath .githooks`.
 
 ## Where things live
@@ -29,4 +29,4 @@ macOS menu bar app (SwiftUI + AppKit, SwiftPM). `Sources/WhyTextCore` holds pure
 ## Releasing
 
 - Local build & replace `/Applications/WhyText.app`: `scripts/build-app.sh --install` (keeps the stable `WhyText Local Code Signing` identity so TCC grants survive).
-- GitHub release: `scripts/release.sh <version> <build> <changes.md>` — bumps VERSION, waits for green CI, builds, verifies the zip against the previous release, publishes. Try `--dry-run` first.
+- GitHub release: `scripts/release.sh <version> <build> <changes.md>` — runs local checks, bumps VERSION, builds, verifies the zip against the previous release, publishes. Try `--dry-run` first.

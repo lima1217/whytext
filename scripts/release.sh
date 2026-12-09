@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cut a WhyText release: bump VERSION, wait for green CI, build, zip, verify, publish.
+# Cut a WhyText release: run local checks, bump VERSION, build, zip, verify, publish.
 #
 #   scripts/release.sh <version> <build> <changes.md>             publish
 #   scripts/release.sh <version> <build> <changes.md> --dry-run   build and verify only
@@ -50,43 +50,21 @@ PREVIOUS_TAG="$(gh release view --json tagName --jq .tagName)"
 echo "Previous release: $PREVIOUS_TAG"
 
 # --- Local checks ----------------------------------------------------------
-step "Running smoke tests and UI audit"
-swift run --cache-path /tmp/swiftpm-cache WhyTextCoreSmokeTests | tail -1
-python3 scripts/ux-audit.py >/dev/null || fail "UI audit has violations: run python3 scripts/ux-audit.py"
+step "Running local checks"
+./scripts/check.sh
 
-# --- Version bump and CI ---------------------------------------------------
+# --- Version bump ----------------------------------------------------------
 step "Setting VERSION to $VERSION ($BUILD)"
 ORIGINAL_VERSION="$(cat VERSION)"
 printf '%s\n%s\n' "$VERSION" "$BUILD" > VERSION
 
 if $DRY_RUN; then
   trap 'printf "%s\n" "$ORIGINAL_VERSION" > "$ROOT_DIR/VERSION"; rm -rf "$WORK"' EXIT
-  echo "Dry run: VERSION will be restored; skipping commit, push and CI."
+  echo "Dry run: VERSION will be restored; skipping commit and push."
 else
   git add VERSION
   git commit -q -m "Bump version to $VERSION ($BUILD)"
   git push -q origin main
-  SHA="$(git rev-parse HEAD)"
-
-  step "Waiting for CI on ${SHA:0:7}"
-  RUN_ID=""
-  for _ in $(seq 1 30); do
-    RUN_ID="$(gh run list --commit "$SHA" --workflow CI --json databaseId --jq '.[0].databaseId // empty')"
-    [[ -n "$RUN_ID" ]] && break
-    sleep 5
-  done
-  [[ -n "$RUN_ID" ]] || fail "no CI run appeared for $SHA"
-  if ! gh run watch "$RUN_ID" --exit-status --interval 20 >/dev/null; then
-    # A job that never starts (e.g. an unavailable runner image) leaves no log;
-    # the reason is only in its check-run annotations.
-    echo "CI annotations:" >&2
-    for JOB in $(gh run view "$RUN_ID" --json jobs --jq '.jobs[].databaseId'); do
-      gh api "repos/{owner}/{repo}/check-runs/$JOB/annotations" \
-        --jq '.[] | "  [\(.annotation_level)] \(.message)"' >&2 || true
-    done
-    fail "CI did not pass: $(gh run view "$RUN_ID" --json url --jq .url). VERSION is committed and pushed; fix CI, then rerun from the build step by hand."
-  fi
-  echo "CI passed: run $RUN_ID"
 fi
 
 # --- Build and package -----------------------------------------------------
@@ -129,10 +107,9 @@ NOTES="$WORK/notes.md"
   cat <<NOTES
 
 ## Verification
-- Built with \`./scripts/build-app.sh\`; CI (build and WhyTextCore smoke tests) passed on the release commit.
+- Built with \`./scripts/build-app.sh\`; local checks (\`./scripts/check.sh\`) passed on the release commit.
 - Confirmed architectures: \`$ARCHS\` via \`lipo\`.
 - Verified code signature with \`codesign --verify --deep --strict\`. Confirmed the app extracted from the zip with \`ditto -x -k\` (the in-app updater's method) reports $VERSION ($BUILD) and satisfies the ${PREVIOUS_TAG#v} app's designated requirement (same bundle ID and certificate), so in-app updates accept it.
-- Ran WhyTextCore smoke tests and the UI audit (\`scripts/ux-audit.py\`).
 
 SHA-256 of \`WhyText-$VERSION-mac.zip\`: \`$SHA256\`
 

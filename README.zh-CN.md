@@ -10,7 +10,6 @@
 
 <p align="center">
   <a href="https://github.com/lima1217/whytext/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/lima1217/whytext?label=release"></a>
-  <a href="https://github.com/lima1217/whytext/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/lima1217/whytext/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="平台" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-5.10-F05138?logo=swift&logoColor=white">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -185,16 +184,16 @@ Sources/
 ├── WhyTextCore/                 # 可测试的纯逻辑（分段、端点、流解析、选区）
 │   └── Localization/            # 界面文字，以简体中文原文为键
 └── WhyTextCoreSmokeTests/       # 无需 Xcode 即可运行的冒烟测试
+scripts/check.sh                 # 本地检查：构建、测试、UI 审计与脚本检查
 scripts/build-app.sh             # 构建并签名 .app
 VERSION                          # 短版本号与 build 号，由打包脚本读取
-.github/workflows/ci.yml         # CI：构建 + 冒烟测试
 ```
 
 ## 参与贡献
 
 欢迎提交 Issue 和 Pull Request。提交 PR 前请确认：
 
-1. 项目可以正常构建，且 `WhyTextCoreSmokeTests` 通过（CI 会运行这两项）。
+1. 运行 `./scripts/check.sh`，确保构建、测试、UI 审计与脚本检查全部通过。
 2. 涉及界面的改动，请按 [`docs/manual-checklist.md`](docs/manual-checklist.md) 中的相关项手动验证。
 3. **本地化**：新增界面文字用 `L10n.t("简体中文原文")`（带参数用 `L10n.f("…%@…", 值)`），并在 `Sources/WhyTextCore/Localization/` 的四个对照表中加入同一个键。漏加或多余的键都会导致冒烟测试失败。
 

@@ -128,8 +128,9 @@ final class PromptRunner: Sendable {
         }
     }
 
-    /// The user turn a follow-up conversation replays: the whole input in one prompt,
-    /// even when the original run was split into chunks.
+    /// The user turn a follow-up conversation replays: the whole input with a brief
+    /// task recap (without rigid system rules like "output translation only" that
+    /// would interfere with answering follow-up questions).
     func transcriptPrompt(
         template: String,
         text: String,
@@ -138,7 +139,7 @@ final class PromptRunner: Sendable {
         glossaryHint: String?,
         contextHint: String? = nil
     ) -> String {
-        buildRequest(
+        let rendered = buildRequest(
             template: template,
             text: text,
             model: "",
@@ -149,7 +150,18 @@ final class PromptRunner: Sendable {
             glossaryHint: glossaryHint,
             contextHint: contextHint
         )
-        .renderedPrompt(supportsWebSearch: false)
+        .renderedMessages(supportsWebSearch: false)
+
+        let header: String
+        switch mode {
+        case .translate:
+            header = "请将下面内容翻译为\(targetLanguage)："
+        case .explain:
+            header = "请用\(targetLanguage)解释下面内容："
+        }
+
+        let parts = [header, glossaryHint, rendered.userContent].compactMap { $0 }
+        return parts.joined(separator: "\n\n")
     }
 
     private func buildRequest(

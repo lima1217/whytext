@@ -3,14 +3,80 @@ import Foundation
 import WhyTextCore
 
 final class SettingsStore: ObservableObject {
-    static let defaultTranslatePromptTemplate = "把下面的文字翻译成{{target}}。只输出译文。\n\n{{text}}"
+    static let defaultTranslatePromptTemplate = """
+        请将 <source_text> 中的内容翻译为地道、自然的简体中文。
+
+        ## 核心原则
+        1. **忠实完整**：准确传达原文含义，不遗漏细节；特别注意核对人称代词、指代关系和长句逻辑，避免错译。
+        2. **彻底去翻译腔**：拒绝逐字直译。主动拆解英文长定语（减少“的”字堆砌），将英式抽象名词和习语转化为符合中文习惯的动词短语或地道表达（例如避免“发生在某人身上”“施加控制”等生硬直译）。
+        3. **术语统一**：全文的核心概念与专有名词必须保持译法一致，不要前后混用。
+        4. **保留语域**：还原原文的语气、节奏和情感色彩（如口语化、学术化或幽默感），贴合目标受众的阅读习惯。
+
+        ## 格式与禁用规范
+        1. **数字规范**：大数字必须按照简体中文习惯正确转换（如用“万”“亿”为单位）。
+        2. **严禁使用破折号（——）**：原文出现破折号时，根据语境改用逗号、冒号、括号，或直接拆分为短句。
+        3. **严禁使用“不是……而是……”及类似句式**：改用更自然的转折、并列或正面陈述句式表达。
+
+        ## 输出要求
+        直接输出最终译文，不要附加解释。仅在遇到难以直译的文化典故或关键术语时，在末尾补充简短的“译者注”。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
 
     /// Earlier translate defaults, upgraded the same way as the explain ones.
     static let legacyTranslatePromptTemplates = [
+        // Ambiguous "以下内容" + "## Source Text" heading could be mistaken for source text.
+        """
+        请将以下内容翻译为地道、自然的简体中文。
+
+        ## 核心原则
+        1. **忠实完整**：准确传达原文含义，不遗漏细节；特别注意核对人称代词、指代关系和长句逻辑，避免错译。
+        2. **彻底去翻译腔**：拒绝逐字直译。主动拆解英文长定语（减少“的”字堆砌），将英式抽象名词和习语转化为符合中文习惯的动词短语或地道表达（例如避免“发生在某人身上”“施加控制”等生硬直译）。
+        3. **术语统一**：全文的核心概念与专有名词必须保持译法一致，不要前后混用。
+        4. **保留语域**：还原原文的语气、节奏和情感色彩（如口语化、学术化或幽默感），贴合目标受众的阅读习惯。
+
+        ## 格式与禁用规范
+        1. **数字规范**：大数字必须按照简体中文习惯正确转换（如用“万”“亿”为单位）。
+        2. **严禁使用破折号（——）**：原文出现破折号时，根据语境改用逗号、冒号、括号，或直接拆分为短句。
+        3. **严禁使用“不是……而是……”及类似句式**：改用更自然的转折、并列或正面陈述句式表达。
+
+        ## 输出要求
+        直接输出最终译文，不要附加解释。仅在遇到难以直译的文化典故或关键术语时，在末尾补充简短的“译者注”。
+
+        ## Source Text
+        {{text}}
+        """,
+        // Short single-line {{target}} default before the Chinese style-guide prompt.
+        "把下面的文字翻译成{{target}}。只输出译文。\n\n{{text}}",
         // Before automatic direction: always English → Simplified Chinese.
         "把下面的英文翻译成简体中文。只输出译文。\n\n{{text}}",
     ]
     static let defaultExplainPromptTemplate = """
+        读者在阅读中卡在 <text> 这一处。像朋友在旁边聊明白那样，无论原文是什么语言，都直接用{{target}}讲清内容本身的意思（不逐句翻译，不拆语法）。
+
+        有 <context> 时据此锁定当前语境，按 <text> 的粒度来解释：
+        - 词、短语、专名或缩写：只讲它在当前语境下指什么，以及在句中起什么作用。
+        - 句子或段落：先用一句大白话点出大意，再把影响读懂的卡点逐一讲通（涉及的人、事、概念指什么，隐含了什么前提，前后逻辑如何衔接）。
+
+        \(UnifiedTranslationRequest.webSearchInstruction)
+
+        表达与边界：
+        - 扫清卡点为止：背景只补读懂所需的那一点，难懂的概念可用日常比方带过。
+        - 忠于依据：只讲原文、语境与确知事实能支撑的内容，存疑处直说存疑。
+        - 输出形式：只用平实的纯自然段（无标题、列表或加粗）；第一句直接落到意思上，讲到读者能接回原文继续读下去即止。
+
+        <text>
+        {{text}}
+        </text>
+        """
+
+    /// Earlier explain defaults. Saved copies upgrade to the current default once,
+    /// while customized prompts stay put.
+    static let legacyExplainPromptTemplates = [
+        // Heavy on prohibitions, buried branches in one paragraph, and scoped <context> only to words.
+        """
         我在读东西，读到 <text> 里这部分没看懂。像朋友聊天那样，用{{target}}跟我讲讲它在这里是什么意思。
 
         用几段自然的话直接讲，别用标题、列表、加粗，也别写「一句话总结」这类格式。
@@ -26,11 +92,7 @@ final class SettingsStore: ObservableObject {
         <text>
         {{text}}
         </text>
-        """
-
-    /// Earlier explain defaults. Saved copies upgrade to the current default once,
-    /// while customized prompts stay put.
-    static let legacyExplainPromptTemplates = [
+        """,
         // Word/passage branches, but answered as bullet lists rather than talk.
         """
         我在读东西，选中了 <text> 里的文字，没看懂。请用{{target}}讲清它在这里是什么意思。

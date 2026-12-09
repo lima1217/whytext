@@ -10,7 +10,6 @@
 
 <p align="center">
   <a href="https://github.com/lima1217/whytext/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/lima1217/whytext?label=release"></a>
-  <a href="https://github.com/lima1217/whytext/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/lima1217/whytext/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-5.10-F05138?logo=swift&logoColor=white">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -185,16 +184,16 @@ Sources/
 ├── WhyTextCore/                 # Pure, testable logic (chunking, endpoints, stream parsing, selection)
 │   └── Localization/            # Interface strings, keyed by the Simplified Chinese text
 └── WhyTextCoreSmokeTests/       # Smoke tests that run without Xcode
+scripts/check.sh                 # Local checks: build, tests, UI audit, shell scripts
 scripts/build-app.sh             # Builds and signs the .app bundle
 VERSION                          # Short version and build number, read by the build script
-.github/workflows/ci.yml         # CI: build and smoke tests
 ```
 
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a pull request:
 
-1. Make sure the project builds and `WhyTextCoreSmokeTests` passes (CI runs both).
+1. Run `./scripts/check.sh` and make sure the build, tests, UI audit, and script checks pass.
 2. For UI changes, walk through the relevant items in [`docs/manual-checklist.md`](docs/manual-checklist.md).
 3. **Localization:** wrap new interface text in `L10n.t("简体中文 text")`, or `L10n.f("…%@…", value)` for formatted strings, and add the same key to all four tables in `Sources/WhyTextCore/Localization/`. Missing or unused keys fail the smoke tests.
 

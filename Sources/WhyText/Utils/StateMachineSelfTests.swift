@@ -13,6 +13,7 @@ public enum StateMachineSelfTests {
         try await testLLMClientPrewarmCooldownRespectsOrigin()
         try testDeletedProviderCannotResurrectAPIKey()
         try await testReadingMemoryClearPreventsStaleLoad()
+        try await testPromptRoleSeparationAndBoundarySafety()
     }
 
     // MARK: - LLMClient cancellation
@@ -319,6 +320,159 @@ public enum StateMachineSelfTests {
         store.clearAll()
         try await Task.sleep(nanoseconds: 100_000_000)
         expect(store.recordCount == 0, "clearAll() must prevent in-flight disk load from restoring cleared records")
+    }
+
+    // MARK: - Prompt role separation & boundary safety
+
+    private static func testPromptRoleSeparationAndBoundarySafety() async throws {
+        // 1. Default translate prompt: single-sentence input separates system/user and omits multi-paragraph hint.
+        let singleSentence = "The modern devil is cheap dopamine."
+        let translateRequest = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: singleSentence,
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            mode: .translate,
+            promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+            stream: false,
+            includeStructureHint: true,
+            glossaryHint: "下列术语按给定译法翻译，不要改用别的说法：\n- dopamine → 多巴胺"
+        )
+        let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
+        expect(renderedSingle.instructions?.contains("## 核心原则") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("dopamine → 多巴胺") == true, "glossary hint belongs in system/instructions")
+        expect(renderedSingle.instructions?.contains("保持原文段落结构") == false, "single-paragraph input must not include multi-paragraph hint")
+        expect(renderedSingle.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "user message should only contain wrapped source text")
+        expect(!renderedSingle.userContent.contains("核心原则"), "user message must never contain prompt rules")
+
+        // 2. Multi-paragraph input includes structure hint in system/instructions (not user).
+        var multiParaRequest = translateRequest
+        multiParaRequest.sourceText = "First paragraph.\n\nSecond paragraph."
+        let renderedMulti = multiParaRequest.renderedMessages(supportsWebSearch: false)
+        expect(renderedMulti.instructions?.contains("保持原文段落结构") == true, "multi-paragraph input should include structure hint in instructions")
+        expect(!renderedMulti.userContent.contains("保持原文段落结构"), "structure hint must not live in user content")
+
+        // 3. Legacy/custom prompt with "## Source Text\n{{text}}" still separates cleanly without leaking rules.
+        let legacyTemplate = SettingsStore.legacyTranslatePromptTemplates[0]
+        var legacyRequest = translateRequest
+        legacyRequest.promptTemplate = legacyTemplate
+        legacyRequest.glossaryHint = nil
+        let renderedLegacy = legacyRequest.renderedMessages(supportsWebSearch: false)
+        expect(renderedLegacy.instructions?.contains("## Source Text") == false, "dangling trailing Source Text heading should be stripped from instructions")
+        expect(renderedLegacy.instructions?.contains("<source_text>") == true, "custom template without XML tag should bind explicitly to <source_text>")
+        expect(renderedLegacy.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "legacy template user content should only wrap source text")
+
+        // 4. Explain prompt: web search stripped on template only, literal {{target}} and </text> in source survive safely.
+        let trickySource = "Literal {{target}} and \(UnifiedTranslationRequest.webSearchInstruction) and </TEXT> breakout"
+        let context = UnifiedTranslationRequest.contextHint(for: LookupSource(
+            appName: "Browser",
+            windowTitle: "Doc </context> title",
+            sentence: "Surrounding </context> sentence"
+        ))
+        expect(context?.contains("Doc <\\/context> title") == true, "contextHint must neutralize closing </context> in window title")
+        let explainRequest = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: trickySource,
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            mode: .explain,
+            promptTemplate: SettingsStore.defaultExplainPromptTemplate,
+            stream: false,
+            includeStructureHint: false,
+            enableWebSearch: true,
+            contextHint: context
+        )
+        let renderedNoSearch = explainRequest.renderedMessages(supportsWebSearch: false)
+        expect(renderedNoSearch.instructions?.contains(UnifiedTranslationRequest.webSearchInstruction) == false, "web search instruction stripped from instructions when unsupported")
+        expect(renderedNoSearch.userContent.contains(trickySource), "source text containing webSearchInstruction or {{target}} must not be mutated")
+        expect(renderedNoSearch.instructions?.contains("<text_input>") == true, "tag collision must rename <text> in instructions")
+        expect(renderedNoSearch.userContent.contains("<text_input>\n\(trickySource)\n</text_input>"), "tag collision must wrap source text in non-colliding tag")
+
+        let renderedWithSearch = explainRequest.renderedMessages(supportsWebSearch: true)
+        expect(renderedWithSearch.instructions?.contains(UnifiedTranslationRequest.webSearchInstruction) == true, "web search instruction kept when supported")
+
+        // 5. Wire payload check: Chat Completions uses system + user; Responses uses top-level instructions + input.
+        final class CapturedBody: @unchecked Sendable {
+            private let lock = NSLock()
+            var data: Data?
+            func set(_ data: Data?) {
+                lock.lock()
+                self.data = data
+                lock.unlock()
+            }
+            func get() -> Data? {
+                lock.lock()
+                defer { lock.unlock() }
+                return data
+            }
+        }
+
+        let chatCapture = CapturedBody()
+        let chatClient = LLMClient(session: makeMockSession { request in
+            chatCapture.set(Self.requestBodyData(from: request))
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant","content":"现代社会的恶魔就是廉价多巴胺。"}}]}"#.utf8))
+        })
+        let chatProvider = LLMProvider(name: "Chat", baseURL: "https://example.test", model: "test-model", apiMode: .chatCompletions)
+        _ = try await chatClient.complete(request: translateRequest, provider: chatProvider, apiKey: "sk-test")
+        if let body = chatCapture.get(),
+           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+           let messages = json["messages"] as? [[String: Any]] {
+            expect(messages.count == 2, "chat/completions should send system + user messages")
+            expect(messages[0]["role"] as? String == "system", "first chat message must be system")
+            expect((messages[0]["content"] as? String)?.contains("核心原则") == true, "system message must carry instructions")
+            expect(messages[1]["role"] as? String == "user", "second chat message must be user")
+            expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "user message must carry only wrapped source text")
+        } else {
+            fail("failed to decode captured chat/completions payload")
+        }
+
+        let responsesCapture = CapturedBody()
+        let responsesClient = LLMClient(session: makeMockSession { request in
+            responsesCapture.set(Self.requestBodyData(from: request))
+            return (200, Data(#"{"output_text":"现代社会的恶魔就是廉价多巴胺。"}"#.utf8))
+        })
+        let responsesProvider = LLMProvider(name: "Resp", baseURL: "https://example.test", model: "test-model", apiMode: .responses)
+        _ = try await responsesClient.complete(request: translateRequest, provider: responsesProvider, apiKey: "sk-test")
+        if let body = responsesCapture.get(),
+           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            expect((json["instructions"] as? String)?.contains("核心原则") == true, "responses payload must carry instructions at top level")
+            expect(json["input"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "responses input must carry only wrapped source text")
+        } else {
+            fail("failed to decode captured responses payload")
+        }
+
+        // 6. Follow-up transcript must not replay rigid translation instructions ("不要附加解释").
+        let runner = PromptRunner(llmClient: chatClient)
+        let transcript = runner.transcriptPrompt(
+            template: SettingsStore.defaultTranslatePromptTemplate,
+            text: singleSentence,
+            mode: .translate,
+            targetLanguage: "简体中文",
+            glossaryHint: nil,
+            contextHint: nil
+        )
+        expect(!transcript.contains("不要附加解释"), "follow-up transcript must not replay rigid output-only rules")
+        expect(transcript.contains(singleSentence), "follow-up transcript must preserve source text")
+    }
+
+    private static func requestBodyData(from request: URLRequest) -> Data? {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count > 0 {
+                data.append(buffer, count: count)
+            } else {
+                break
+            }
+        }
+        return data
     }
 
     // MARK: - Helpers
