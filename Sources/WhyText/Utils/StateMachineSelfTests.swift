@@ -437,9 +437,47 @@ public enum StateMachineSelfTests {
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
             expect((json["instructions"] as? String)?.contains("核心原则") == true, "responses payload must carry instructions at top level")
             expect(json["input"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "responses input must carry only wrapped source text")
+            expect(json["temperature"] as? Double == 0.2, "responses translate request should set temperature 0.2")
+            expect((json["reasoning"] as? [String: Any])?["effort"] as? String == "none", "responses translate request should disable reasoning")
         } else {
             fail("failed to decode captured responses payload")
         }
+
+        // Responses explain keeps temperature unset, and translate 400 fallback stays scoped to translate mode.
+        final class ModeScopedMock: @unchecked Sendable {
+            private let lock = NSLock()
+            var seenBodies: [[String: Any]] = []
+            func record(_ json: [String: Any]) {
+                lock.lock()
+                seenBodies.append(json)
+                lock.unlock()
+            }
+            func all() -> [[String: Any]] {
+                lock.lock()
+                defer { lock.unlock() }
+                return seenBodies
+            }
+        }
+        let scopedMock = ModeScopedMock()
+        let scopedClient = LLMClient(session: makeMockSession { request in
+            if let data = Self.requestBodyData(from: request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                scopedMock.record(json)
+                if json["temperature"] != nil {
+                    return (400, Data(#"{"error":{"message":"temperature not supported"}}"#.utf8))
+                }
+            }
+            return (200, Data(#"{"output_text":"ok"}"#.utf8))
+        })
+        _ = try await scopedClient.complete(request: translateRequest, provider: responsesProvider, apiKey: "sk-test")
+        _ = try await scopedClient.complete(request: explainRequest, provider: responsesProvider, apiKey: "sk-test")
+        let recorded = scopedMock.all()
+        expect(recorded.count == 3, "translate should retry once without temperature and explain should run once")
+        expect(recorded[0]["temperature"] as? Double == 0.2, "first translate attempt should include temperature 0.2")
+        expect(recorded[1]["temperature"] == nil, "minimal translate fallback should drop temperature")
+        expect(recorded[2]["temperature"] == nil, "responses explain must not send temperature")
+        expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")
+        expect(recorded[2]["tools"] != nil, "translate fallback must not strip explain web_search tool")
 
         // 6. Follow-up transcript must not replay rigid translation instructions ("不要附加解释").
         let runner = PromptRunner(llmClient: chatClient)

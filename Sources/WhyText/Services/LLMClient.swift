@@ -370,7 +370,7 @@ final class LLMClient: @unchecked Sendable {
                 return httpRequest
             }
 
-            let key = parameterCompatibilityKey(provider)
+            let key = parameterCompatibilityKey(provider, mode: request.mode)
             let startMinimal = usesMinimalParameters(key)
             var (data, response) = try await performDataRequest(makeHTTPRequest(startMinimal))
             try Task.checkCancellation()
@@ -456,7 +456,7 @@ final class LLMClient: @unchecked Sendable {
                         return httpRequest
                     }
 
-                    let key = parameterCompatibilityKey(provider)
+                    let key = parameterCompatibilityKey(provider, mode: request.mode)
                     let startMinimal = usesMinimalParameters(key)
                     var (bytes, response) = try await session.bytes(for: makeHTTPRequest(startMinimal))
                     try Task.checkCancellation()
@@ -548,8 +548,8 @@ final class LLMClient: @unchecked Sendable {
 
     private static let transientStatusCodes: Set<Int> = [502, 503, 504]
 
-    private func parameterCompatibilityKey(_ provider: LLMProvider) -> String {
-        "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)"
+    private func parameterCompatibilityKey(_ provider: LLMProvider, mode: TranslationMode) -> String {
+        "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)|\(mode.rawValue)"
     }
 
     private func usesMinimalParameters(_ key: String) -> Bool {
@@ -816,14 +816,18 @@ private enum ProviderAdapter {
             )
             return try JSONEncoder().encode(body)
         case .responses:
-            // Translation is latency-sensitive and needs no reasoning; explanation
-            // benefits from deeper thinking, so give it a high effort budget.
-            let effort = request.mode == .explain ? "high" : "none"
+            // Translation is latency-sensitive and needs no reasoning; a low
+            // temperature suppresses bilingual token slips (e.g. an English word
+            // leaking into Chinese output). Explanation uses high reasoning effort,
+            // where OpenAI rejects `temperature`, so leave it unset there.
+            let isTranslate = request.mode == .translate
+            let effort = isTranslate ? "none" : "high"
             let payload = Self.responsesPayload(for: request, supportsWebSearch: true)
             let body = ResponsesRequest(
                 model: request.model,
                 instructions: payload.instructions,
                 input: payload.input,
+                temperature: isTranslate ? 0.2 : nil,
                 stream: stream,
                 reasoning: ReasoningConfig(effort: effort),
                 tools: request.enableWebSearch ? [ResponsesTool(type: "web_search")] : nil
@@ -970,6 +974,7 @@ private struct ResponsesRequest: Encodable {
     var model: String
     var instructions: String?
     var input: ResponsesInput
+    var temperature: Double?
     var stream: Bool?
     var reasoning: ReasoningConfig?
     var tools: [ResponsesTool]?
