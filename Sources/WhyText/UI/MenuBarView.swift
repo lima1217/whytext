@@ -54,6 +54,10 @@ struct MenuBarView: View {
             Label(L10n.t("显示操作气泡"), systemImage: "text.bubble")
         }
 
+        Toggle(isOn: $appModel.settingsStore.enableTranslationReasoning) {
+            Label(L10n.t("翻译推理模式"), systemImage: "brain")
+        }
+
         if appModel.hasUsableProvider {
             Menu {
                 ForEach(appModel.settingsStore.providers) { provider in

@@ -36,7 +36,7 @@ public enum LLMStreamEventParser {
             return .text(content)
         }
         // DeepSeek and other reasoning models stream their thinking separately.
-        if let reasoning = delta["reasoning_content"] as? String, !reasoning.isEmpty {
+        if let reasoning = (delta["reasoning_content"] ?? delta["reasoning"]) as? String, !reasoning.isEmpty {
             return .activity(.thinking)
         }
         return nil

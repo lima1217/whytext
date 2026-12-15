@@ -47,6 +47,8 @@ struct UnifiedTranslationRequest {
     var includeStructureHint: Bool = true
     /// Ask the provider to run server-side web search when it supports it.
     var enableWebSearch: Bool = false
+    /// Enable model reasoning/thinking for translation requests.
+    var enableReasoning: Bool = false
     /// Earlier turns sent before this request's prompt (follow-up questions).
     var history: [ConversationMessage] = []
     /// Glossary terms this text uses and the renderings to keep (`GlossaryMatcher.hint`).
@@ -370,7 +372,7 @@ final class LLMClient: @unchecked Sendable {
                 return httpRequest
             }
 
-            let key = parameterCompatibilityKey(provider, mode: request.mode)
+            let key = parameterCompatibilityKey(provider, request: request)
             let startMinimal = usesMinimalParameters(key)
             var (data, response) = try await performDataRequest(makeHTTPRequest(startMinimal))
             try Task.checkCancellation()
@@ -456,7 +458,7 @@ final class LLMClient: @unchecked Sendable {
                         return httpRequest
                     }
 
-                    let key = parameterCompatibilityKey(provider, mode: request.mode)
+                    let key = parameterCompatibilityKey(provider, request: request)
                     let startMinimal = usesMinimalParameters(key)
                     var (bytes, response) = try await session.bytes(for: makeHTTPRequest(startMinimal))
                     try Task.checkCancellation()
@@ -548,8 +550,9 @@ final class LLMClient: @unchecked Sendable {
 
     private static let transientStatusCodes: Set<Int> = [502, 503, 504]
 
-    private func parameterCompatibilityKey(_ provider: LLMProvider, mode: TranslationMode) -> String {
-        "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)|\(mode.rawValue)"
+    private func parameterCompatibilityKey(_ provider: LLMProvider, request: UnifiedTranslationRequest) -> String {
+        let useReasoning = request.mode == .explain || request.enableReasoning
+        return "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)|\(request.mode.rawValue)|\(useReasoning ? "reasoning" : "standard")"
     }
 
     private func usesMinimalParameters(_ key: String) -> Bool {
@@ -796,25 +799,28 @@ private enum ProviderAdapter {
             }
         }
 
+        let useReasoning = request.mode == .explain || request.enableReasoning
+
         switch self {
         case .chatCompletions:
-            // DeepSeek thinking defaults to enabled and slows translation; turn it
-            // off for translation. The chat endpoint's knob is binary, so keep it
-            // enabled for explanation instead of an effort level.
-            let thinking: ThinkingConfig?
-            if Self.supportsThinkingToggle(baseURL: provider.baseURL) {
-                thinking = ThinkingConfig(type: request.mode == .explain ? "enabled" : "disabled")
-            } else {
-                thinking = nil
-            }
+            // DeepSeek thinking defaults to enabled and slows standard translation;
+            // toggle it via `thinking`. Other chat endpoints only receive
+            // `reasoning_effort` when translation reasoning is explicitly enabled.
+            let supportsThinking = Self.supportsThinkingToggle(baseURL: provider.baseURL)
+            let thinking: ThinkingConfig? = supportsThinking
+                ? ThinkingConfig(type: useReasoning ? "enabled" : "disabled")
+                : nil
+            let reasoningEffort: String? = (!supportsThinking && request.mode == .translate && request.enableReasoning)
+                ? "high"
+                : nil
             // DeepSeek's sharper distribution prefers higher translation temperature
-            // (default 1.2) while non-DeepSeek endpoints default to 0.5; thinking mode
-            // ignores temperature, so omit it there.
+            // (default 1.2) while non-DeepSeek endpoints default to 0.5; thinking or
+            // reasoning mode ignores/rejects temperature, so omit it there.
             let temperature: Double?
-            if request.mode == .translate {
-                temperature = provider.effectiveTranslationTemperature
-            } else if thinking?.type == "enabled" {
+            if thinking?.type == "enabled" || reasoningEffort != nil {
                 temperature = nil
+            } else if request.mode == .translate {
+                temperature = provider.effectiveTranslationTemperature
             } else {
                 temperature = LLMProvider.defaultStandardTranslationTemperature
             }
@@ -823,22 +829,25 @@ private enum ProviderAdapter {
                 messages: Self.chatMessages(for: request),
                 temperature: temperature,
                 stream: stream,
-                thinking: thinking
+                thinking: thinking,
+                reasoning_effort: reasoningEffort
             )
             return try JSONEncoder().encode(body)
         case .responses:
-            // Translation is latency-sensitive and needs no reasoning; apply the
+            // Standard translation is latency-sensitive and needs no reasoning; apply the
             // provider's translation temperature (default 1.2 for DeepSeek, 0.5
-            // otherwise). Explanation uses high reasoning effort, where OpenAI
-            // rejects `temperature`, so leave it unset there.
-            let isTranslate = request.mode == .translate
-            let effort = isTranslate ? "none" : "high"
+            // otherwise). Reasoning mode (explain or reasoning-enabled translate) uses
+            // high reasoning effort, where OpenAI rejects `temperature`, so leave it unset.
+            let effort = useReasoning ? "high" : "none"
+            let temperature: Double? = (!useReasoning && request.mode == .translate)
+                ? provider.effectiveTranslationTemperature
+                : nil
             let payload = Self.responsesPayload(for: request, supportsWebSearch: true)
             let body = ResponsesRequest(
                 model: request.model,
                 instructions: payload.instructions,
                 input: payload.input,
-                temperature: isTranslate ? provider.effectiveTranslationTemperature : nil,
+                temperature: temperature,
                 stream: stream,
                 reasoning: ReasoningConfig(effort: effort),
                 tools: request.enableWebSearch ? [ResponsesTool(type: "web_search")] : nil
@@ -950,6 +959,7 @@ private struct ChatCompletionsRequest: Encodable {
     var temperature: Double?
     var stream: Bool?
     var thinking: ThinkingConfig?
+    var reasoning_effort: String?
 }
 
 private struct ChatMessage: Codable {

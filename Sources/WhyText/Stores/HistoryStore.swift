@@ -22,6 +22,8 @@ struct HistoryCacheKey: Codable, Equatable {
     /// Translation temperature used for the request, so adjusting temperature
     /// asks again instead of returning a cached result from an earlier setting.
     var temperature: Double?
+    /// Whether translation reasoning was enabled (`nil` when off for backward compatibility).
+    var reasoningEnabled: Bool?
 }
 
 struct HistoryEntry: Codable, Identifiable, Equatable {

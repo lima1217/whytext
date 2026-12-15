@@ -237,6 +237,7 @@ final class SettingsStore: ObservableObject {
     @Published var maxInputCharacters: Int
     @Published var splitLongInput: Bool
     @Published var autoPopupOnSelection: Bool
+    @Published var enableTranslationReasoning: Bool
     @Published var translationFontSize: Double
     /// Translation target for text in any other language.
     @Published var primaryLanguage: TranslationLanguage
@@ -293,6 +294,7 @@ final class SettingsStore: ObservableObject {
             self.maxInputCharacters = decoded.maxInputCharacters
             self.splitLongInput = decoded.splitLongInput
             self.autoPopupOnSelection = decoded.autoPopupOnSelection
+            self.enableTranslationReasoning = decoded.enableTranslationReasoning
             self.translationFontSize = decoded.translationFontSize
             self.primaryLanguage = decoded.primaryLanguage
             self.secondaryLanguage = decoded.secondaryLanguage
@@ -366,6 +368,7 @@ final class SettingsStore: ObservableObject {
             self.maxInputCharacters = 4000
             self.splitLongInput = true
             self.autoPopupOnSelection = true
+            self.enableTranslationReasoning = false
             self.translationFontSize = 16
             let languages = TranslationLanguage.defaultPair(preferredLanguages: Locale.preferredLanguages)
             self.primaryLanguage = languages.primary
@@ -480,6 +483,11 @@ final class SettingsStore: ObservableObject {
             .sink { [weak self] _ in self?.schedulePersist() }
             .store(in: &cancellables)
 
+        $enableTranslationReasoning
+            .dropFirst()
+            .sink { [weak self] _ in self?.schedulePersist() }
+            .store(in: &cancellables)
+
         $translationFontSize
             .dropFirst()
             .sink { [weak self] _ in self?.schedulePersist() }
@@ -539,6 +547,7 @@ final class SettingsStore: ObservableObject {
             maxInputCharacters: maxInputCharacters,
             splitLongInput: splitLongInput,
             autoPopupOnSelection: autoPopupOnSelection,
+            enableTranslationReasoning: enableTranslationReasoning,
             translationFontSize: translationFontSize,
             primaryLanguage: primaryLanguage,
             secondaryLanguage: secondaryLanguage,
@@ -583,6 +592,7 @@ private struct PersistedSettings: Codable {
     var maxInputCharacters: Int
     var splitLongInput: Bool
     var autoPopupOnSelection: Bool
+    var enableTranslationReasoning: Bool
     var translationFontSize: Double
     var primaryLanguage: TranslationLanguage
     var secondaryLanguage: TranslationLanguage
@@ -602,6 +612,7 @@ private struct PersistedSettings: Codable {
         maxInputCharacters: Int,
         splitLongInput: Bool,
         autoPopupOnSelection: Bool,
+        enableTranslationReasoning: Bool,
         translationFontSize: Double,
         primaryLanguage: TranslationLanguage,
         secondaryLanguage: TranslationLanguage,
@@ -620,6 +631,7 @@ private struct PersistedSettings: Codable {
         self.maxInputCharacters = maxInputCharacters
         self.splitLongInput = splitLongInput
         self.autoPopupOnSelection = autoPopupOnSelection
+        self.enableTranslationReasoning = enableTranslationReasoning
         self.translationFontSize = translationFontSize
         self.primaryLanguage = primaryLanguage
         self.secondaryLanguage = secondaryLanguage
@@ -642,6 +654,7 @@ private struct PersistedSettings: Codable {
         self.maxInputCharacters = try container.decodeIfPresent(Int.self, forKey: .maxInputCharacters) ?? 4000
         self.splitLongInput = try container.decodeIfPresent(Bool.self, forKey: .splitLongInput) ?? true
         self.autoPopupOnSelection = try container.decodeIfPresent(Bool.self, forKey: .autoPopupOnSelection) ?? true
+        self.enableTranslationReasoning = try container.decodeIfPresent(Bool.self, forKey: .enableTranslationReasoning) ?? false
         self.translationFontSize = try container.decodeIfPresent(Double.self, forKey: .translationFontSize) ?? 16
         // Unknown codes (e.g. from a newer build) fall back rather than wiping all settings.
         self.primaryLanguage = (try? container.decodeIfPresent(TranslationLanguage.self, forKey: .primaryLanguage)) ?? .simplifiedChinese

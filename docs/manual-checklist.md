@@ -85,7 +85,7 @@ Use this checklist before replacing the local app in `/Applications`.
 - Without Accessibility permission, the text box shows the 未授权 hint and 打开系统设置 opens System Settings.
 - Use 截图翻译 from the menu bar (and the shortcut, if set): the first time, the Screen Recording prompt appears and the panel offers 打开系统设置. After granting and relaunching, drag a region with text and confirm it's recognized and translated; Esc cancels without opening the panel.
 - Open 最近 in the menu bar (entries preview `source → result`), pick an entry, and confirm the panel shows it and accepts a follow-up. Clear it and confirm the menu disappears.
-- In the menu bar, toggle 显示操作气泡, confirm the top-level row shows `服务商：<name>` without the model, and open the 服务商 submenu to verify each provider's model name, quick provider switching, and 管理服务商. Also confirm no Accessibility status row appears once Accessibility is granted.
+- In the menu bar, toggle 显示操作气泡 and 翻译推理模式 (confirm translations use reasoning mode and bypass standard-mode cached history), confirm the top-level row shows `服务商：<name>` without the model, and open the 服务商 submenu to verify each provider's model name, quick provider switching, and 管理服务商. Also confirm no Accessibility status row appears once Accessibility is granted.
 - Turn off 保存最近的翻译和解释 in 阅读记忆: existing records stay (已保存 N 条 and 清除记录 remain), and repeated text is requested again.
 
 ## Reading Memory

@@ -127,6 +127,7 @@ extension L10n {
         "最近": "Recent",
         "清除最近记录": "Clear Recent Results",
         "显示操作气泡": "Show Action Bubble",
+        "翻译推理模式": "Translate with Reasoning",
         "服务商：%@": "Provider: %@",
         "设置": "Settings",
         "退出": "Quit",

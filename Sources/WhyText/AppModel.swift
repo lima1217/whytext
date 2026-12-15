@@ -486,6 +486,8 @@ final class AppModel: ObservableObject {
             ? UnifiedTranslationRequest.contextHint(for: panelState.lookupSource)
             : nil
 
+        let translateReasoning = action == .translate && settingsStore.enableTranslationReasoning
+
         let historyKey = HistoryCacheKey(
             action: action,
             targetLanguage: targetLanguage,
@@ -498,7 +500,8 @@ final class AppModel: ObservableObject {
             splitLongInput: settingsStore.splitLongInput,
             glossaryHint: glossaryHint,
             contextHint: contextHint,
-            temperature: action == .translate ? preflight.provider.effectiveTranslationTemperature : nil
+            temperature: (action == .translate && !translateReasoning) ? preflight.provider.effectiveTranslationTemperature : nil,
+            reasoningEnabled: translateReasoning ? true : nil
         )
 
         let lookup = PendingLookup(
@@ -535,6 +538,7 @@ final class AppModel: ObservableObject {
             maxInputCharacters: settingsStore.maxInputCharacters,
             splitLongInput: settingsStore.splitLongInput,
             enableStreaming: settingsStore.enableStreaming,
+            enableReasoning: translateReasoning,
             glossary: readingMemory.glossary,
             contextHint: contextHint,
             onNotice: { [weak self] notice in
@@ -772,6 +776,7 @@ final class AppModel: ObservableObject {
             provider: provider,
             apiKey: apiKey,
             enableStreaming: settingsStore.enableStreaming,
+            enableReasoning: action == .translate && settingsStore.enableTranslationReasoning,
             onActivity: { [weak self] activity in
                 self?.panelState.activity = activity
             },

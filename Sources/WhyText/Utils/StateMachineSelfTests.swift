@@ -14,6 +14,7 @@ public enum StateMachineSelfTests {
         try testDeletedProviderCannotResurrectAPIKey()
         try await testReadingMemoryClearPreventsStaleLoad()
         try await testPromptRoleSeparationAndBoundarySafety()
+        try await testTranslationReasoningModePayloadsAndIsolation()
     }
 
     // MARK: - LLMClient cancellation
@@ -579,6 +580,169 @@ public enum StateMachineSelfTests {
             preservedStore.translatePromptTemplate == customTemplate,
             "customized translate template must be preserved across launches"
         )
+    }
+
+    // MARK: - Translation reasoning mode
+
+    private static func testTranslationReasoningModePayloadsAndIsolation() async throws {
+        final class PayloadRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var bodies: [[String: Any]] = []
+            func append(_ json: [String: Any]) {
+                lock.lock()
+                bodies.append(json)
+                lock.unlock()
+            }
+            func all() -> [[String: Any]] {
+                lock.lock()
+                defer { lock.unlock() }
+                return bodies
+            }
+        }
+
+        let recorder = PayloadRecorder()
+        let client = LLMClient(session: makeMockSession { request in
+            if let data = Self.requestBodyData(from: request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                recorder.append(json)
+            }
+            if request.url?.path.hasSuffix("/responses") == true {
+                return (200, Data(#"{"output_text":"译文"}"#.utf8))
+            }
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant","content":"译文"}}]}"#.utf8))
+        })
+
+        let standardRequest = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: "A long paragraph worth reasoning over.",
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            mode: .translate,
+            promptTemplate: "{{text}}",
+            stream: false,
+            includeStructureHint: false,
+            enableReasoning: false
+        )
+        var reasoningRequest = standardRequest
+        reasoningRequest.enableReasoning = true
+
+        // 1. DeepSeek Chat Completions: standard uses disabled + temp 1.2; reasoning uses enabled without temperature/reasoning_effort.
+        let deepSeek = LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-chat", apiMode: .chatCompletions)
+        _ = try await client.complete(request: standardRequest, provider: deepSeek, apiKey: "sk-test")
+        _ = try await client.complete(request: reasoningRequest, provider: deepSeek, apiKey: "sk-test")
+
+        // 2. Non-DeepSeek Chat Completions: reasoning translate sends reasoning_effort: "high" without temperature/thinking.
+        let standardChat = LLMProvider(name: "OpenAI", baseURL: "https://api.openai.com", model: "o3-mini", apiMode: .chatCompletions)
+        _ = try await client.complete(request: reasoningRequest, provider: standardChat, apiKey: "sk-test")
+
+        // 3. Responses API: reasoning translate sends reasoning.effort: "high" without temperature or web_search tools.
+        let responsesProvider = LLMProvider(name: "Resp", baseURL: "https://api.openai.com", model: "gpt-5", apiMode: .responses)
+        _ = try await client.complete(request: reasoningRequest, provider: responsesProvider, apiKey: "sk-test")
+
+        let captured = recorder.all()
+        expect(captured.count == 4, "expected 4 captured payloads, got \(captured.count)")
+
+        expect((captured[0]["thinking"] as? [String: Any])?["type"] as? String == "disabled", "standard DeepSeek translate disables thinking")
+        expect(captured[0]["temperature"] as? Double == 1.2, "standard DeepSeek translate keeps temperature 1.2")
+        expect(captured[0]["reasoning_effort"] == nil, "standard DeepSeek translate omits reasoning_effort")
+
+        expect((captured[1]["thinking"] as? [String: Any])?["type"] as? String == "enabled", "reasoning DeepSeek translate enables thinking")
+        expect(captured[1]["temperature"] == nil, "reasoning DeepSeek translate omits temperature")
+        expect(captured[1]["reasoning_effort"] == nil, "reasoning DeepSeek translate omits reasoning_effort")
+
+        expect(captured[2]["reasoning_effort"] as? String == "high", "non-DeepSeek chat reasoning translate sends reasoning_effort=high")
+        expect(captured[2]["temperature"] == nil, "non-DeepSeek chat reasoning translate omits temperature")
+        expect(captured[2]["thinking"] == nil, "non-DeepSeek chat reasoning translate omits thinking")
+
+        expect((captured[3]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "responses reasoning translate sends effort=high")
+        expect(captured[3]["temperature"] == nil, "responses reasoning translate omits temperature")
+        expect(captured[3]["tools"] == nil, "responses reasoning translate must not enable web_search tools")
+
+        // 4. Minimal-parameter HTTP 400 fallback stays isolated between standard and reasoning translate.
+        let fallbackRecorder = PayloadRecorder()
+        let fallbackClient = LLMClient(session: makeMockSession { request in
+            if let data = Self.requestBodyData(from: request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                fallbackRecorder.append(json)
+                if json["temperature"] != nil {
+                    return (400, Data(#"{"error":{"message":"temperature not supported"}}"#.utf8))
+                }
+            }
+            return (200, Data(#"{"output_text":"ok"}"#.utf8))
+        })
+        _ = try await fallbackClient.complete(request: standardRequest, provider: responsesProvider, apiKey: "sk-test")
+        _ = try await fallbackClient.complete(request: reasoningRequest, provider: responsesProvider, apiKey: "sk-test")
+        let fallbackBodies = fallbackRecorder.all()
+        expect(fallbackBodies.count == 3, "standard translate retries minimal while reasoning translate runs once")
+        expect(fallbackBodies[0]["temperature"] as? Double == 0.5, "first standard attempt sends temperature")
+        expect(fallbackBodies[1]["temperature"] == nil, "standard fallback strips optional parameters")
+        expect((fallbackBodies[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "standard translate fallback must not strip reasoning translate effort")
+
+        // 5. SettingsStore defaults enableTranslationReasoning to false and persists changes.
+        let suiteName = "WhyText.SelfTests.ReasoningSetting.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            fail("could not create isolated UserDefaults suite for reasoning setting test")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let keychain = APIKeychainStore(service: suiteName)
+
+        do {
+            let store = SettingsStore(apiKeychainStore: keychain, userDefaults: defaults)
+            expect(store.enableTranslationReasoning == false, "enableTranslationReasoning must default to false")
+            store.enableTranslationReasoning = true
+        }
+        let reloaded = SettingsStore(apiKeychainStore: keychain, userDefaults: defaults)
+        expect(reloaded.enableTranslationReasoning == true, "enableTranslationReasoning must persist across launches")
+
+        // 6. HistoryCacheKey isolates reasoning vs standard results and decodes legacy keys without reasoningEnabled.
+        let standardKey = HistoryCacheKey(
+            action: .translate,
+            targetLanguage: .simplifiedChinese,
+            providerID: deepSeek.id,
+            baseURL: deepSeek.baseURL,
+            model: deepSeek.model,
+            apiMode: deepSeek.apiMode,
+            template: "{{text}}",
+            maxInputCharacters: 4000,
+            splitLongInput: true,
+            glossaryHint: nil,
+            contextHint: nil,
+            temperature: 1.2,
+            reasoningEnabled: nil
+        )
+        let reasoningKey = HistoryCacheKey(
+            action: .translate,
+            targetLanguage: .simplifiedChinese,
+            providerID: deepSeek.id,
+            baseURL: deepSeek.baseURL,
+            model: deepSeek.model,
+            apiMode: deepSeek.apiMode,
+            template: "{{text}}",
+            maxInputCharacters: 4000,
+            splitLongInput: true,
+            glossaryHint: nil,
+            contextHint: nil,
+            temperature: nil,
+            reasoningEnabled: true
+        )
+        expect(standardKey != reasoningKey, "reasoning mode must not hit standard history cache")
+
+        let legacyJSON = """
+        {
+          "action": "translate",
+          "targetLanguage": "zh-Hans",
+          "providerID": "\(deepSeek.id.uuidString)",
+          "baseURL": "https://api.deepseek.com",
+          "model": "deepseek-chat",
+          "apiMode": "chatCompletions",
+          "template": "{{text}}",
+          "maxInputCharacters": 4000,
+          "splitLongInput": true
+        }
+        """
+        let decodedLegacy = try JSONDecoder().decode(HistoryCacheKey.self, from: Data(legacyJSON.utf8))
+        expect(decodedLegacy.reasoningEnabled == nil, "legacy HistoryCacheKey JSON must decode with reasoningEnabled == nil")
     }
 
     private static func requestBodyData(from request: URLRequest) -> Data? {

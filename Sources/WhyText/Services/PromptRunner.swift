@@ -19,6 +19,7 @@ final class PromptRunner: Sendable {
         provider: LLMProvider,
         apiKey: String,
         enableStreaming: Bool,
+        enableReasoning: Bool = false,
         mode: TranslationMode = .translate,
         targetLanguage: String = "auto",
         history: [ConversationMessage] = [],
@@ -51,6 +52,7 @@ final class PromptRunner: Sendable {
                     text: chunks[index],
                     model: provider.model,
                     stream: enableStreaming,
+                    enableReasoning: enableReasoning,
                     mode: mode,
                     targetLanguage: targetLanguage,
                     history: history,
@@ -169,6 +171,7 @@ final class PromptRunner: Sendable {
         text: String,
         model: String,
         stream: Bool,
+        enableReasoning: Bool = false,
         mode: TranslationMode,
         targetLanguage: String,
         history: [ConversationMessage],
@@ -186,6 +189,7 @@ final class PromptRunner: Sendable {
             // The paragraph hint is for translating source text, not answering questions.
             includeStructureHint: mode == .translate && history.isEmpty,
             enableWebSearch: mode == .explain,
+            enableReasoning: enableReasoning,
             history: history,
             glossaryHint: glossaryHint,
             contextHint: contextHint
