@@ -339,7 +339,9 @@ public enum StateMachineSelfTests {
             glossaryHint: "下列术语按给定译法翻译，不要改用别的说法：\n- dopamine → 多巴胺"
         )
         let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
-        expect(renderedSingle.instructions?.contains("## 核心原则") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.hasPrefix("你是一位资深的中英双语编辑与译者") == true, "translate instructions must start with static system prompt")
+        expect(renderedSingle.instructions?.contains("逻辑与省略核验") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("不要附加任何解释或客套话") == true, "translate output rules belong in system/instructions")
         expect(renderedSingle.instructions?.contains("dopamine → 多巴胺") == true, "glossary hint belongs in system/instructions")
         expect(renderedSingle.instructions?.contains("保持原文段落结构") == false, "single-paragraph input must not include multi-paragraph hint")
         expect(renderedSingle.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "user message should only contain wrapped source text")
@@ -353,7 +355,12 @@ public enum StateMachineSelfTests {
         expect(!renderedMulti.userContent.contains("保持原文段落结构"), "structure hint must not live in user content")
 
         // 3. Legacy/custom prompt with "## Source Text\n{{text}}" still separates cleanly without leaking rules.
-        let legacyTemplate = SettingsStore.legacyTranslatePromptTemplates[0]
+        guard let legacyTemplate = SettingsStore.legacyTranslatePromptTemplates.first(where: {
+            $0.contains("## Source Text")
+        }) else {
+            fail("missing legacy '## Source Text' translate template")
+            return
+        }
         var legacyRequest = translateRequest
         legacyRequest.promptTemplate = legacyTemplate
         legacyRequest.glossaryHint = nil
@@ -462,6 +469,17 @@ public enum StateMachineSelfTests {
         if let body = chatCapture.get(),
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
             expect(json["temperature"] as? Double == 1.2, "DeepSeek chat translate should send temperature 1.2")
+            if let messages = json["messages"] as? [[String: Any]] {
+                expect(messages.count == 2, "DeepSeek chat/completions should send system + user messages")
+                expect(messages[0]["role"] as? String == "system", "DeepSeek first message must be system")
+                let systemContent = messages[0]["content"] as? String
+                expect(systemContent?.hasPrefix("你是一位资深的中英双语编辑与译者") == true, "DeepSeek system message must start with static rules prefix for context caching")
+                expect(systemContent?.contains("逻辑与省略核验") == true, "DeepSeek system message must carry new translation rules")
+                expect(messages[1]["role"] as? String == "user", "DeepSeek second message must be user")
+                expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "DeepSeek user message must carry only wrapped source text")
+            } else {
+                fail("DeepSeek translate payload missing messages array")
+            }
         } else {
             fail("failed to decode DeepSeek translate payload")
         }
@@ -518,7 +536,7 @@ public enum StateMachineSelfTests {
         expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")
         expect(recorded[2]["tools"] != nil, "translate fallback must not strip explain web_search tool")
 
-        // 6. Follow-up transcript must not replay rigid translation instructions ("不要附加解释").
+        // 6. Follow-up transcript must not replay rigid translation instructions ("不要附加任何解释或客套话").
         let runner = PromptRunner(llmClient: chatClient)
         let transcript = runner.transcriptPrompt(
             template: SettingsStore.defaultTranslatePromptTemplate,
@@ -528,8 +546,39 @@ public enum StateMachineSelfTests {
             glossaryHint: nil,
             contextHint: nil
         )
-        expect(!transcript.contains("不要附加解释"), "follow-up transcript must not replay rigid output-only rules")
+        expect(!transcript.contains("不要附加任何解释"), "follow-up transcript must not replay rigid output-only rules")
+        expect(!transcript.contains("资深的中英双语编辑"), "follow-up transcript must not replay system persona")
         expect(transcript.contains(singleSentence), "follow-up transcript must preserve source text")
+
+        // 7. Default translate prompt migration: legacy defaults auto-upgrade, custom prompts stay put.
+        let suiteName = "WhyText.SelfTests.PromptMigration.\(UUID().uuidString)"
+        guard let migrationDefaults = UserDefaults(suiteName: suiteName) else {
+            fail("could not create isolated UserDefaults suite for prompt migration test")
+            return
+        }
+        defer { migrationDefaults.removePersistentDomain(forName: suiteName) }
+        let migrationKeychain = APIKeychainStore(service: suiteName)
+
+        do {
+            let legacyStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
+            legacyStore.translatePromptTemplate = SettingsStore.legacyTranslatePromptTemplates[0]
+        }
+        let upgradedStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
+        expect(
+            upgradedStore.translatePromptTemplate == SettingsStore.defaultTranslatePromptTemplate,
+            "previous default translate template must auto-upgrade to new default"
+        )
+
+        let customTemplate = "自定义翻译指令：\n\n<source_text>\n{{text}}\n</source_text>"
+        do {
+            let customStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
+            customStore.translatePromptTemplate = customTemplate
+        }
+        let preservedStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
+        expect(
+            preservedStore.translatePromptTemplate == customTemplate,
+            "customized translate template must be preserved across launches"
+        )
     }
 
     private static func requestBodyData(from request: URLRequest) -> Data? {
