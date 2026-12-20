@@ -340,13 +340,13 @@ public enum StateMachineSelfTests {
             glossaryHint: "下列术语按给定译法翻译，不要改用别的说法：\n- dopamine → 多巴胺"
         )
         let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
-        expect(renderedSingle.instructions?.hasPrefix("你是一位资深的中英双语编辑与译者") == true, "translate instructions must start with static system prompt")
-        expect(renderedSingle.instructions?.contains("逻辑与省略核验") == true, "translate instructions belong in system/instructions")
-        expect(renderedSingle.instructions?.contains("不要附加任何解释或客套话") == true, "translate output rules belong in system/instructions")
+        expect(renderedSingle.instructions?.hasPrefix("你是一位中英双语编辑") == true, "translate instructions must start with static system prompt")
+        expect(renderedSingle.instructions?.contains("忠实与指代明确") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("不要附带任何开场白、过程说明或结语") == true, "translate output rules belong in system/instructions")
         expect(renderedSingle.instructions?.contains("dopamine → 多巴胺") == true, "glossary hint belongs in system/instructions")
         expect(renderedSingle.instructions?.contains("保持原文段落结构") == false, "single-paragraph input must not include multi-paragraph hint")
         expect(renderedSingle.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "user message should only contain wrapped source text")
-        expect(!renderedSingle.userContent.contains("核心原则"), "user message must never contain prompt rules")
+        expect(!renderedSingle.userContent.contains("翻译原则"), "user message must never contain prompt rules")
 
         // 2. Multi-paragraph input includes structure hint in system/instructions (not user).
         var multiParaRequest = translateRequest
@@ -427,7 +427,7 @@ public enum StateMachineSelfTests {
            let messages = json["messages"] as? [[String: Any]] {
             expect(messages.count == 2, "chat/completions should send system + user messages")
             expect(messages[0]["role"] as? String == "system", "first chat message must be system")
-            expect((messages[0]["content"] as? String)?.contains("核心原则") == true, "system message must carry instructions")
+            expect((messages[0]["content"] as? String)?.contains("翻译原则") == true, "system message must carry instructions")
             expect(messages[1]["role"] as? String == "user", "second chat message must be user")
             expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "user message must carry only wrapped source text")
         } else {
@@ -443,7 +443,7 @@ public enum StateMachineSelfTests {
         _ = try await responsesClient.complete(request: translateRequest, provider: responsesProvider, apiKey: "sk-test")
         if let body = responsesCapture.get(),
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
-            expect((json["instructions"] as? String)?.contains("核心原则") == true, "responses payload must carry instructions at top level")
+            expect((json["instructions"] as? String)?.contains("翻译原则") == true, "responses payload must carry instructions at top level")
             expect(json["input"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "responses input must carry only wrapped source text")
             expect(json["temperature"] as? Double == 0.5, "non-DeepSeek responses translate request should default to temperature 0.5")
             expect((json["reasoning"] as? [String: Any])?["effort"] as? String == "none", "responses translate request should disable reasoning")
@@ -474,8 +474,8 @@ public enum StateMachineSelfTests {
                 expect(messages.count == 2, "DeepSeek chat/completions should send system + user messages")
                 expect(messages[0]["role"] as? String == "system", "DeepSeek first message must be system")
                 let systemContent = messages[0]["content"] as? String
-                expect(systemContent?.hasPrefix("你是一位资深的中英双语编辑与译者") == true, "DeepSeek system message must start with static rules prefix for context caching")
-                expect(systemContent?.contains("逻辑与省略核验") == true, "DeepSeek system message must carry new translation rules")
+                expect(systemContent?.hasPrefix("你是一位中英双语编辑") == true, "DeepSeek system message must start with static rules prefix for context caching")
+                expect(systemContent?.contains("忠实与指代明确") == true, "DeepSeek system message must carry new translation rules")
                 expect(messages[1]["role"] as? String == "user", "DeepSeek second message must be user")
                 expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "DeepSeek user message must carry only wrapped source text")
             } else {
@@ -537,7 +537,7 @@ public enum StateMachineSelfTests {
         expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")
         expect(recorded[2]["tools"] != nil, "translate fallback must not strip explain web_search tool")
 
-        // 6. Follow-up transcript must not replay rigid translation instructions ("不要附加任何解释或客套话").
+        // 6. Follow-up transcript must not replay rigid translation instructions ("不要附带任何开场白、过程说明或结语").
         let runner = PromptRunner(llmClient: chatClient)
         let transcript = runner.transcriptPrompt(
             template: SettingsStore.defaultTranslatePromptTemplate,
@@ -547,8 +547,8 @@ public enum StateMachineSelfTests {
             glossaryHint: nil,
             contextHint: nil
         )
-        expect(!transcript.contains("不要附加任何解释"), "follow-up transcript must not replay rigid output-only rules")
-        expect(!transcript.contains("资深的中英双语编辑"), "follow-up transcript must not replay system persona")
+        expect(!transcript.contains("不要附带任何开场白"), "follow-up transcript must not replay rigid output-only rules")
+        expect(!transcript.contains("你是一位中英双语编辑"), "follow-up transcript must not replay system persona")
         expect(transcript.contains(singleSentence), "follow-up transcript must preserve source text")
 
         // 7. Default translate prompt migration: legacy defaults auto-upgrade, custom prompts stay put.

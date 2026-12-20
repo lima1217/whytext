@@ -4,6 +4,45 @@ import WhyTextCore
 
 final class SettingsStore: ObservableObject {
     static let defaultTranslatePromptTemplate = """
+        你是一位中英双语编辑，请将 `<source_text>` 中的英文内容译为地道、自然、富有汉语节奏感的简体中文。
+
+        ## 翻译原则
+
+        1. **忠实与指代明确**：准确传达原意，不擅自增减评价色彩或改变程度（如区分「相差无几」与「同一量级」）。重点识别英文省略与跨句指代（尤其是 `it / they / them / that`），译文易生歧义时，按上下文还原具体所指。
+        2. **依领域选词与术语统一**：按文章所属领域（技术、商业、人文等）选用业内惯用词，保持语域连贯（如技术文中可按习惯保留高频英文术语，但能自然说成中文的通用词优先译为中文）。全篇核心术语锁定唯一译法，前后一致，绝不前译中文、后留英文。
+        3. **跳出英语骨架**：
+           - **拆长定语**：不把多个英文后置从句硬塞进同一个「……的……」前，拆成顺畅的中文短分句，并核对修饰语的真实逻辑落点。
+           - **换主语与动宾**：脱离英语原句的动词、被动语态与名物化结构，改用符合中文习惯的主语和动词短语重写。
+           - **顺气口与节奏**：句首过渡语、口语标记及习语按中文行文气口意译，还原原文的语气、幽默感与短句力度。
+
+        ## 格式与硬性底线
+
+        1. **保留结构**：完整翻译标题与正文，保留原文的分段、行内代码和 Markdown 链接。
+        2. **大数字换算**：按简体中文「万、亿、万亿」四位分级换算并核对数量级。
+        3. **标点规范（禁用破折号）**：全篇禁用破折号（`——`），原文破折号与插入语改用逗号、冒号、括号或拆成短句；单句最多使用一个冒号（如「附言：」后不再套冒号），连词前不误用顿号。
+        4. **正面陈述（禁用否定对照）**：表达转折、取舍或替换时，直接正面陈述、拆成两句，或用「抛开 X，直接 Y」「其实」「反而」衔接。全篇禁用「不是……而是……」「并非……而是……」「不再……而是……」及句尾倒挂的「……，而不……」。
+
+        ## 译风示范
+
+        原文：
+        Instead of patching the legacy build script, we scrapped it. The old setup was slower than needed—annoying enough to drag out every release. We no longer have a neat plugin layer, and you can’t keep a tool that’s completely generic and also finishes in under a second. We used wrappers to tame complex configs, but if a generator can maintain them, the tradeoff pays off.
+
+        译文：
+        我们干脆抛开修补旧构建脚本的思路，直接把它推倒重来。原来的方案慢得平白添乱，每次发布都要被拖慢一截。那个规整的插件层确实没了，毕竟一个工具不可能既做到完全通用，又在一秒内跑完构建。过去我们靠封装层来驾驭复杂配置，可要是生成器就能维护这些配置，这笔取舍就值了。
+
+        ## 输出要求
+
+        直接输出最终简体中文译文，不要附带任何开场白、过程说明或结语。仅在原文含难以直译的文化典故或关键术语时，于文末附简短「译者注」。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
+
+    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    static let legacyTranslatePromptTemplates = [
+        // Earlier expanded editorial style-guide default before adding domain-aware terminology and style exemplar.
+        """
         你是一位资深的中英双语编辑与译者，擅长将英文文章转化为地道、精炼、富有汉语节奏感的简体中文。请将用户提供的原文翻译为简体中文。
 
         ## 核心原则
@@ -28,10 +67,7 @@ final class SettingsStore: ObservableObject {
         <source_text>
         {{text}}
         </source_text>
-        """
-
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
-    static let legacyTranslatePromptTemplates = [
+        """,
         // Earlier <source_text> default before the expanded editorial style-guide prompt.
         """
         请将 <source_text> 中的内容翻译为地道、自然的简体中文。
