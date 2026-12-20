@@ -15,6 +15,7 @@ public enum StateMachineSelfTests {
         try await testReadingMemoryClearPreventsStaleLoad()
         try await testPromptRoleSeparationAndBoundarySafety()
         try await testTranslationReasoningModePayloadsAndIsolation()
+        testMarkdownRenderingParagraphsAndLinks()
     }
 
     // MARK: - LLMClient cancellation
@@ -743,6 +744,103 @@ public enum StateMachineSelfTests {
         """
         let decodedLegacy = try JSONDecoder().decode(HistoryCacheKey.self, from: Data(legacyJSON.utf8))
         expect(decodedLegacy.reasoningEnabled == nil, "legacy HistoryCacheKey JSON must decode with reasoningEnabled == nil")
+    }
+
+    // MARK: - Markdown paragraph & link rendering
+
+    private static func testMarkdownRenderingParagraphsAndLinks() {
+        // 1. Single-newline multi-paragraph LLM output renders with real paragraph breaks and preserves external links.
+        let singleNewlineOutput = """
+        用 Rust 重写你的应用，速度并不会凭空起飞。不妨试试拿掉抽象层。
+        我有个[副业项目](https://example.com/indexer)，多年来自然生长起来。
+        也可以直接看 https://example.com/bench。
+        """
+        let rendered = MarkdownRenderer.renderNSAttributedString(singleNewlineOutput, fontSize: 16)
+        expect(
+            rendered.string.components(separatedBy: "\n").count == 3,
+            "single-newline prose must render as 3 distinct paragraphs, got: \(rendered.string.debugDescription)"
+        )
+
+        var foundLinks: [(String, URL)] = []
+        rendered.enumerateAttribute(.link, in: NSRange(location: 0, length: rendered.length)) { value, range, _ in
+            if let url = value as? URL {
+                let text = (rendered.string as NSString).substring(with: range)
+                foundLinks.append((text, url))
+            }
+        }
+        expect(foundLinks.count == 2, "expected 2 clickable links (Markdown + bare URL), got \(foundLinks)")
+        expect(foundLinks[0].0 == "副业项目" && foundLinks[0].1.absoluteString == "https://example.com/indexer", "Markdown link preserved")
+        expect(foundLinks[1].0 == "https://example.com/bench" && foundLinks[1].1.absoluteString == "https://example.com/bench", "bare URL auto-linked")
+
+        // 2. Multi-paragraph blockquotes and list items must not smash paragraphs together or duplicate bullets.
+        let nested = """
+        > 引用第一段
+        >
+        > 引用第二段
+
+        - 列表第一段
+
+          列表续段
+        """
+        let nestedRendered = MarkdownRenderer.renderNSAttributedString(nested, fontSize: 16)
+        expect(
+            nestedRendered.string.contains("引用第一段\n引用第二段"),
+            "blockquote sibling paragraphs must stay separated, got: \(nestedRendered.string.debugDescription)"
+        )
+        expect(
+            nestedRendered.string.contains("• 列表第一段\n列表续段"),
+            "multi-paragraph list item must separate paragraphs without duplicating bullet, got: \(nestedRendered.string.debugDescription)"
+        )
+
+        // 3. Unsafe links (javascript:) are never given clickable .link attributes.
+        let unsafeRendered = MarkdownRenderer.renderNSAttributedString("点击[这里](javascript:alert(1))", fontSize: 16)
+        var hasUnsafeLink = false
+        unsafeRendered.enumerateAttribute(.link, in: NSRange(location: 0, length: unsafeRendered.length)) { value, _, _ in
+            if value != nil { hasUnsafeLink = true }
+        }
+        expect(!hasUnsafeLink, "javascript: links must not be clickable")
+
+        // 4. Plain-text clipboard export keeps blank-line paragraph breaks between prose blocks.
+        let plainCopied = MarkdownRenderer.pasteboardPlainText("第一段。\n第二段。\n\n- 项一\n- 项二")
+        expect(
+            plainCopied == "第一段。\n\n第二段。\n\n• 项一\n• 项二",
+            "plain pasteboard export preserves paragraph blank lines and tight lists, got: \(plainCopied.debugDescription)"
+        )
+
+        // 5. Prompt injects paragraph blank-line hint and link-preservation hint only when applicable.
+        let linkedMultiPara = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: "First paragraph with [Rust](https://www.rust-lang.org).\n\nSecond paragraph.",
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            mode: .translate,
+            promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+            stream: false,
+            includeStructureHint: true
+        ).renderedMessages(supportsWebSearch: false)
+        expect(
+            linkedMultiPara.instructions?.contains("段落之间空一行") == true,
+            "multi-paragraph request must include blank-line structure hint"
+        )
+        expect(
+            linkedMultiPara.instructions?.contains("保留为有效 Markdown 链接") == true,
+            "linked request must include link-preservation hint"
+        )
+
+        let plainSinglePara = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: "Single plain sentence.",
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            mode: .translate,
+            promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+            stream: false,
+            includeStructureHint: true
+        ).renderedMessages(supportsWebSearch: false)
+        expect(
+            plainSinglePara.instructions?.contains("保留为有效 Markdown 链接") == false,
+            "plain request without links must omit link-preservation hint"
+        )
     }
 
     private static func requestBodyData(from request: URLRequest) -> Data? {

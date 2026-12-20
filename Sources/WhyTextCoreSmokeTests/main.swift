@@ -6,6 +6,7 @@ enum WhyTextCoreSmokeTests {
     static func main() throws {
         try testProviderEndpointBuilder()
         testCJKLatinSpacer()
+        testRichTextMarkdown()
         testTextChunker()
         testAccessibilitySelectionHelpers()
         testSelectionAutoPopupPolicy()
@@ -78,6 +79,103 @@ enum WhyTextCoreSmokeTests {
         """
 
         expect(CJKLatinSpacer.apply(toPlainText: input) == expected, "fenced code should be skipped and spacing should resume")
+        expect(
+            CJKLatinSpacer.apply(toPlainText: "参考[关于Rust的文章](https://zh.wikipedia.org/wiki/Rust语言)吧")
+                == "参考[关于 Rust 的文章](https://zh.wikipedia.org/wiki/Rust语言)吧",
+            "link labels get spacing while link URLs remain untouched"
+        )
+        expect(
+            CJKLatinSpacer.apply(toPlainText: "见[Rust](https://en.wikipedia.org/wiki/Rust_(语言))说明")
+                == "见[Rust](https://en.wikipedia.org/wiki/Rust_(语言))说明",
+            "balanced parentheses in link URLs stay untouched"
+        )
+        expect(
+            CJKLatinSpacer.apply(toPlainText: "访问https://example.com/Rust语言。后续Rust内容")
+                == "访问 https://example.com/Rust语言。后续 Rust 内容",
+            "bare URLs remain intact and spacing resumes after terminator"
+        )
+    }
+
+    private static func testRichTextMarkdown() {
+        let chromeHTML = """
+        <html><body><!--StartFragment--><p>Rewriting your app in Rust won&#39;t magically make it fast. Try removing abstractions.</p>
+        <p>I have a <a href="https://example.com/side-project">side project</a> that uses <a href="/docs/mmap">mmap</a> &amp; <code>SIMD</code>.</p>
+        <p>Skip <a href="#top">anchor</a> and <a href="javascript:alert(1)">script</a>.</p>
+        <script>ignored()</script><!--EndFragment--></body></html>
+        """
+        let converted = HTMLToMarkdownConverter.convert(
+            chromeHTML,
+            baseURL: URL(string: "https://blog.example.com/post")
+        )
+        expect(
+            converted.contains("Try removing abstractions.\n\nI have a [side project](https://example.com/side-project)"),
+            "HTML paragraphs become blank-line separated Markdown with external links, got: \(converted)"
+        )
+        expect(
+            converted.contains("[mmap](https://blog.example.com/docs/mmap)"),
+            "relative href resolves against baseURL, got: \(converted)"
+        )
+        expect(
+            converted.contains("`SIMD`") && converted.contains("Skip anchor and script.") && !converted.contains("javascript:") && !converted.contains("ignored"),
+            "inline code kept, unsafe/in-page links stripped to text, script ignored, got: \(converted)"
+        )
+
+        let divHTML = "<div>First paragraph.</div><div><br></div><div>Second <a href=\"https://en.wikipedia.org/wiki/Rust_(lang)\">Rust</a> paragraph.</div>"
+        let divConverted = HTMLToMarkdownConverter.convert(divHTML)
+        expect(
+            divConverted == "First paragraph.\n\nSecond [Rust](https://en.wikipedia.org/wiki/Rust_%28lang%29) paragraph.",
+            "div + br creates paragraph breaks and encodes parens in URL, got: \(divConverted)"
+        )
+
+        let listHTML = "<ul><li><p>Alpha</p></li><li><p>Beta</p></li></ul>"
+        expect(
+            HTMLToMarkdownConverter.convert(listHTML) == "- Alpha\n- Beta",
+            "list items with nested <p> stay tight Markdown list items"
+        )
+
+        // AttributedString converter merges contiguous runs with the same URL.
+        let attributed = NSMutableAttributedString(string: "See Rust lang now.\u{2029}Next para.")
+        let url = URL(string: "https://www.rust-lang.org")!
+        let linkKey = NSAttributedString.Key("NSLink")
+        attributed.addAttribute(linkKey, value: url, range: NSRange(location: 4, length: 4))
+        attributed.addAttribute(linkKey, value: url, range: NSRange(location: 8, length: 5))
+        attributed.addAttribute(NSAttributedString.Key("dummy"), value: 1, range: NSRange(location: 8, length: 5))
+        let attrConverted = AttributedStringMarkdownConverter.convert(attributed)
+        expect(
+            attrConverted == "See [Rust lang](https://www.rust-lang.org) now.\n\nNext para.",
+            "contiguous same-URL runs merge into one Markdown link and U+2029 becomes paragraph break, got: \(attrConverted)"
+        )
+
+        // RichSelectionMatcher accepts richer matching selection and rejects unrelated clipboard.
+        let axCollapsed = "First paragraph.Second paragraph with side project."
+        let htmlRich = "First paragraph.\n\nSecond paragraph with [side project](https://example.com)."
+        expect(
+            RichSelectionMatcher.shouldPreferRichCandidate(rich: htmlRich, over: axCollapsed),
+            "rich HTML with paragraphs and link beats collapsed AX text"
+        )
+        expect(
+            !RichSelectionMatcher.shouldPreferRichCandidate(rich: "Completely unrelated clipboard text.", over: axCollapsed),
+            "unrelated clipboard text is rejected"
+        )
+        expect(
+            !RichSelectionMatcher.shouldPreferRichCandidate(rich: axCollapsed, over: axCollapsed),
+            "identical text does not replace baseline"
+        )
+
+        // MarkdownDisplayNormalizer promotes single-newline prose breaks without breaking code/lists/quotes.
+        let singleNewlineProse = "第一段。\n第二段。\n\n- 项一\n- 项二\n\n> 引用一\n> 引用二\n\n```\nline1\nline2\n```\n尾段。"
+        let normalized = MarkdownDisplayNormalizer.normalizeForDisplay(singleNewlineProse)
+        let expectedNormalized = "第一段。\n\n第二段。\n\n- 项一\n- 项二\n\n> 引用一\n> 引用二\n\n```\nline1\nline2\n```\n\n尾段。"
+        expect(
+            normalized == expectedNormalized,
+            "prose single newlines promote to paragraph breaks while lists/quotes/code stay intact, got: \(normalized.debugDescription)"
+        )
+
+        let bareMatches = MarkdownLinkUtils.bareExternalURLMatches(in: "查看 https://example.com/a(1)。谢谢")
+        expect(
+            bareMatches.count == 1 && bareMatches[0].url.absoluteString == "https://example.com/a(1)",
+            "bare URL matcher trims trailing CJK punctuation while preserving balanced parens"
+        )
     }
 
     private static func testTextChunker() {
@@ -270,6 +368,7 @@ enum WhyTextCoreSmokeTests {
         expect(target("今天天气很好，我们一起去公园散步吧。") == .english, "Chinese goes to secondary")
         expect(target("這是一段繁體中文的句子，用來測試。") == .english, "Traditional Chinese counts as primary Chinese")
         expect(target("这个 API 的返回值需要处理一下错误情况。") == .english, "Chinese with Latin terms stays Chinese")
+        expect(target("看看[这篇](https://example.com/very-long-english-article-slug-about-rust-performance)。") == .english, "Chinese with long English Markdown URL stays Chinese")
         expect(target("今日はとても良い天気ですね。") == .simplifiedChinese, "Japanese goes to primary")
         expect(target("12345 !!!") == .simplifiedChinese, "no letters falls back to primary")
         expect(target("Bonjour tout le monde, comment allez-vous ?", .english, .french) == .english, "French goes to English primary")
@@ -595,6 +694,10 @@ enum WhyTextCoreSmokeTests {
         expect(
             MenuBarFormatting.historyMenuTitle(source: "hello\nworld", result: "你好世界") == "hello world → 你好世界",
             "history menu flattens newlines and shows source -> result"
+        )
+        expect(
+            MenuBarFormatting.historyMenuTitle(source: "see [Rust](https://www.rust-lang.org)", result: "看[Rust](https://www.rust-lang.org)") == "see Rust → 看Rust",
+            "history menu strips Markdown link URLs for readability"
         )
         expect(
             MenuBarFormatting.historyMenuTitle(source: "hello", result: "   ") == "hello",

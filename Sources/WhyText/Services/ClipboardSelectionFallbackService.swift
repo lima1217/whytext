@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
+import WhyTextCore
 
 final class ClipboardSelectionFallbackService {
     private struct PasteboardSnapshot {
@@ -20,7 +21,11 @@ final class ClipboardSelectionFallbackService {
     @MainActor private var activeCopyTask: Task<String?, Never>?
 
     @MainActor
-    func readSelectedTextViaCopy(timeout: TimeInterval = 0.35) async -> String? {
+    func readSelectedTextViaCopy(
+        timeout: TimeInterval = 0.35,
+        baseURL: URL? = nil,
+        allowKeyEventFallback: Bool = true
+    ) async -> String? {
         while let existing = activeCopyTask {
             _ = await existing.value
             guard !Task.isCancelled else { return nil }
@@ -28,7 +33,11 @@ final class ClipboardSelectionFallbackService {
 
         let task = Task { @MainActor [weak self] () -> String? in
             guard let self else { return nil }
-            return await self.performReadSelectedTextViaCopy(timeout: timeout)
+            return await self.performReadSelectedTextViaCopy(
+                timeout: timeout,
+                baseURL: baseURL,
+                allowKeyEventFallback: allowKeyEventFallback
+            )
         }
         activeCopyTask = task
         defer {
@@ -43,8 +52,62 @@ final class ClipboardSelectionFallbackService {
         }
     }
 
+    /// Reads the richest text representation on `pasteboard` as Markdown, preferring
+    /// HTML (preserving `<p>` paragraphs and `<a href>` links), then RTF, then plain text.
+    static func readRichMarkdown(from pasteboard: NSPasteboard, baseURL: URL? = nil) -> String? {
+        let plainText = pasteboard.string(forType: .string)
+            .map { AccessibilitySelectionHelpers.sanitizeSelectedText($0) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+
+        if let htmlData = pasteboard.data(forType: .html),
+           let html = decodeHTML(htmlData) {
+            let markdown = HTMLToMarkdownConverter.convert(html, baseURL: baseURL)
+            if !markdown.isEmpty {
+                if MarkdownLinkUtils.containsMarkdownLinks(markdown) {
+                    return markdown
+                }
+                if let plainText,
+                   RichSelectionMatcher.shouldPreferRichCandidate(rich: plainText, over: markdown) {
+                    return plainText
+                }
+                return markdown
+            }
+        }
+
+        if let rtfData = pasteboard.data(forType: .rtf),
+           let attributed = NSAttributedString(rtf: rtfData, documentAttributes: nil) {
+            let markdown = AttributedStringMarkdownConverter.convert(attributed, baseURL: baseURL)
+            if !markdown.isEmpty {
+                if MarkdownLinkUtils.containsMarkdownLinks(markdown) {
+                    return markdown
+                }
+                if let plainText,
+                   RichSelectionMatcher.shouldPreferRichCandidate(rich: plainText, over: markdown) {
+                    return plainText
+                }
+                return markdown
+            }
+        }
+
+        return plainText
+    }
+
+    private static func decodeHTML(_ data: Data) -> String? {
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        if let utf16 = String(data: data, encoding: .utf16) {
+            return utf16
+        }
+        return String(data: data, encoding: .isoLatin1)
+    }
+
     @MainActor
-    private func performReadSelectedTextViaCopy(timeout: TimeInterval) async -> String? {
+    private func performReadSelectedTextViaCopy(
+        timeout: TimeInterval,
+        baseURL: URL?,
+        allowKeyEventFallback: Bool
+    ) async -> String? {
         guard !Task.isCancelled else { return nil }
 
         let pasteboard = NSPasteboard.general
@@ -52,10 +115,10 @@ final class ClipboardSelectionFallbackService {
         let initialChangeCount = pasteboard.changeCount
 
         // Prefer AX "Edit → Copy" — it does not synthesize ⌘C, so apps usually
-        // stay quiet (no system alert beep). Fall back to a key event only if needed.
+        // stay quiet (no system alert beep). Fall back to a key event only if allowed.
         let viaMenu = performCopyViaMenuBar()
-        let triggered = viaMenu || postCommandC()
-        BubbleDebugLog.log("clipboard copy viaMenu=\(viaMenu) triggered=\(triggered)")
+        let triggered = viaMenu || (allowKeyEventFallback && postCommandC())
+        BubbleDebugLog.log("clipboard copy viaMenu=\(viaMenu) triggered=\(triggered) allowKeyFallback=\(allowKeyEventFallback)")
         guard triggered else { return nil }
 
         defer {
@@ -80,10 +143,7 @@ final class ClipboardSelectionFallbackService {
 
         guard !Task.isCancelled, didChange else { return nil }
 
-        let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard let text, !text.isEmpty else { return nil }
-        return text
+        return Self.readRichMarkdown(from: pasteboard, baseURL: baseURL)
     }
 
     /// Presses the frontmost app's Copy menu item through Accessibility.
@@ -96,15 +156,15 @@ final class ClipboardSelectionFallbackService {
             return false
         }
 
-        let editTitles: Set<String> = ["Edit", "编辑"]
-        let copyTitles: Set<String> = ["Copy", "拷贝", "复制"]
+        let editTitles: Set<String> = ["Edit", "编辑", "編輯", "編集", "편집"]
+        let copyTitles: Set<String> = ["Copy", "拷贝", "复制", "拷貝", "コピー", "복사"]
 
         for menu in menus {
             let menuTitle = copyString(kAXTitleAttribute as CFString, from: menu) ?? ""
             let matchesEdit = editTitles.contains(menuTitle)
 
             // Some apps expose Copy on the first level; most nest it under Edit.
-            if let copyItem = findMenuItem(titled: copyTitles, in: menu, depth: 0, maxDepth: matchesEdit ? 3 : 1) {
+            if let copyItem = findMenuItem(titled: copyTitles, in: menu, depth: 0, maxDepth: matchesEdit ? 3 : 2) {
                 let error = AXUIElementPerformAction(copyItem, kAXPressAction as CFString)
                 return error == .success
             }
@@ -121,8 +181,9 @@ final class ClipboardSelectionFallbackService {
     ) -> AXUIElement? {
         if depth > maxDepth { return nil }
 
-        if let title = copyString(kAXTitleAttribute as CFString, from: root),
-           titles.contains(title) {
+        let matchesTitle = copyString(kAXTitleAttribute as CFString, from: root).map { titles.contains($0) } ?? false
+        let matchesCommandC = isCommandCMenuItem(root)
+        if matchesTitle || matchesCommandC {
             // Prefer enabled items; still try press if enabled flag is unavailable.
             if copyBool(kAXEnabledAttribute as CFString, from: root) != false {
                 return root
@@ -136,6 +197,23 @@ final class ClipboardSelectionFallbackService {
             }
         }
         return nil
+    }
+
+    private func isCommandCMenuItem(_ element: AXUIElement) -> Bool {
+        guard let cmdChar = copyString("AXMenuItemCmdChar" as CFString, from: element),
+              cmdChar.caseInsensitiveCompare("C") == .orderedSame else {
+            return false
+        }
+        // 0 means Command only (no Shift / Option / Control / NoCommand bit).
+        let modifiers = copyInt("AXMenuItemCmdModifiers" as CFString, from: element) ?? 0
+        return modifiers == 0
+    }
+
+    private func copyInt(_ attribute: CFString, from element: AXUIElement) -> Int? {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute, &value)
+        guard error == .success else { return nil }
+        return (value as? NSNumber)?.intValue
     }
 
     private func postCommandC() -> Bool {

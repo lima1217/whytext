@@ -22,7 +22,7 @@ public enum MenuBarFormatting {
     }
 
     private static func flatten(_ text: String, limit: Int) -> String {
-        let flattened = text
+        let flattened = MarkdownLinkUtils.stripMarkdownLinks(in: text)
             .split(whereSeparator: \.isNewline)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)

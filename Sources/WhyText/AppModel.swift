@@ -234,17 +234,27 @@ final class AppModel: ObservableObject {
     }
 
     private func openPanelFromSelectionBubble(action: PanelAction, bubbleFrame: NSRect?) {
-        let selectedText = AccessibilitySelectionHelpers.sanitizeSelectedText(selectionAutoPopup.pendingText)
-        guard !selectedText.isEmpty else { return }
+        let pending = selectionAutoPopup.pendingResult
+        let fallbackText = AccessibilitySelectionHelpers.sanitizeSelectedText(pending.text)
+        guard !fallbackText.isEmpty else { return }
 
-        presentPanel(
-            selectedText: selectedText,
-            selectionRect: selectionAutoPopup.pendingAnchorRect,
-            emergingFrom: bubbleFrame
-        )
-        panelState.lookupInput = .bubble
-        panelState.lookupSource = selectionAutoPopup.pendingSource
-        run(action: action)
+        openPanelTask?.cancel()
+        openPanelTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let enriched = await self.selectionReader.enrichSelectionIfNeeded(pending)
+            guard !Task.isCancelled else { return }
+            let selectedText = AccessibilitySelectionHelpers.sanitizeSelectedText(enriched.text)
+            guard !selectedText.isEmpty else { return }
+
+            self.presentPanel(
+                selectedText: selectedText,
+                selectionRect: enriched.anchorRect,
+                emergingFrom: bubbleFrame
+            )
+            self.panelState.lookupInput = .bubble
+            self.panelState.lookupSource = enriched.source
+            self.run(action: action)
+        }
     }
 
     private func openPanelFlow() async {
@@ -252,7 +262,10 @@ final class AppModel: ObservableObject {
         var source: LookupSource?
         var selectionRect: CGRect?
         do {
-            let selection = try await selectionReader.readSelectedText()
+            let selection = try await selectionReader.readSelectedText(
+                allowClipboardFallback: true,
+                preferRichFormatting: true
+            )
             guard !Task.isCancelled else { return }
             selectedText = AccessibilitySelectionHelpers.sanitizeSelectedText(selection.text)
             source = selection.source
@@ -408,7 +421,8 @@ final class AppModel: ObservableObject {
 
         // RTF + plain only: AppKit HTML pasteboard encoding is unreliable across apps.
         let item = NSPasteboardItem()
-        item.setString(attributed.string, forType: .string)
+        let plainText = MarkdownRenderer.pasteboardPlainText(transcriptMarkdown)
+        item.setString(plainText.isEmpty ? attributed.string : plainText, forType: .string)
 
         if let rtf = try? attributed.data(
             from: range,

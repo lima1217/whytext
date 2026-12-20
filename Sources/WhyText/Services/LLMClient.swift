@@ -79,6 +79,7 @@ struct UnifiedTranslationRequest {
         if trimmedTemplate.isEmpty || trimmedTemplate == "{{text}}" {
             let instructionParts = [
                 includeStructureHint && Self.hasMultipleParagraphs(sourceText) ? Self.structureHint : nil,
+                includeStructureHint && MarkdownLinkUtils.containsMarkdownLinks(sourceText) ? Self.linkPreservationHint : nil,
                 glossaryHint,
             ].compactMap { $0 }
             let userParts = [contextHint, sourceText].compactMap { $0 }
@@ -109,6 +110,9 @@ struct UnifiedTranslationRequest {
         }
         if includeStructureHint && Self.hasMultipleParagraphs(sourceText) {
             instructionParts.append(Self.structureHint)
+        }
+        if includeStructureHint && MarkdownLinkUtils.containsMarkdownLinks(sourceText) {
+            instructionParts.append(Self.linkPreservationHint)
         }
         if let glossaryHint {
             instructionParts.append(glossaryHint)
@@ -252,7 +256,8 @@ struct UnifiedTranslationRequest {
         text.replacingOccurrences(of: "</\(tag)>", with: "<\\/\(tag)>", options: .caseInsensitive)
     }
 
-    private static let structureHint = "保持原文段落结构：原文分几段，译文也分几段；不要合并段落。"
+    private static let structureHint = "保持原文段落结构：原文分几段，译文也分几段，段落之间空一行，不要合并段落。"
+    private static let linkPreservationHint = "原文中的 Markdown 链接 `[文本](URL)` 必须保留为有效 Markdown 链接：将链接文本自然译入译文，完整保留原始 URL 不改写、不省略。"
 }
 
 struct UnifiedTranslationResponse {

@@ -14,9 +14,7 @@ final class SelectionAutoPopupCoordinator {
     private let gestureTracker = GestureTracker()
     private var lastAutoPopupText: String = ""
     private var lastAutoPopupAt = Date.distantPast
-    private var pendingSelectionText: String = ""
-    private var pendingSelectionAnchorRect: CGRect?
-    private var pendingSelectionSource: LookupSource?
+    private var pendingSelection = SelectionReader.Result(text: "", anchorRect: nil)
     private var suppressAutoPopupUntil = Date.distantPast
     private var autoPopupTask: Task<Void, Never>?
     private var isEnabled = false
@@ -50,18 +48,22 @@ final class SelectionAutoPopupCoordinator {
         autoPopupTask?.cancel()
     }
 
+    var pendingResult: SelectionReader.Result {
+        pendingSelection
+    }
+
     var pendingText: String {
-        pendingSelectionText
+        pendingSelection.text
     }
 
     /// Where the pending selection is, in Accessibility coordinates.
     var pendingAnchorRect: CGRect? {
-        pendingSelectionAnchorRect
+        pendingSelection.anchorRect
     }
 
     /// Captured with `pendingText`, before the bubble click moves focus around.
     var pendingSource: LookupSource? {
-        pendingSelectionSource
+        pendingSelection.source
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -149,9 +151,7 @@ final class SelectionAutoPopupCoordinator {
     }
 
     private func clearPendingSelection() {
-        pendingSelectionText = ""
-        pendingSelectionAnchorRect = nil
-        pendingSelectionSource = nil
+        pendingSelection = SelectionReader.Result(text: "", anchorRect: nil)
         gestureTracker.clear()
     }
 
@@ -198,9 +198,7 @@ final class SelectionAutoPopupCoordinator {
         let trimmed = selection.text
         guard trimmed.count >= SelectionAutoPopupPolicy.minimumTextLength else {
             BubbleDebugLog.log("gate: final text too short len=\(trimmed.count)")
-            pendingSelectionText = ""
-            pendingSelectionAnchorRect = nil
-            pendingSelectionSource = nil
+            pendingSelection = SelectionReader.Result(text: "", anchorRect: nil)
             return
         }
 
@@ -212,9 +210,7 @@ final class SelectionAutoPopupCoordinator {
         lastAutoPopupText = trimmed
         lastAutoPopupAt = completedAt
 
-        pendingSelectionText = trimmed
-        pendingSelectionAnchorRect = selection.anchorRect
-        pendingSelectionSource = selection.source
+        pendingSelection = selection
 
         let point = NSEvent.mouseLocation
         BubbleDebugLog.log("SHOW bubble at \(point) anchor=\(selection.anchorRect?.debugDescription ?? "nil") textLen=\(trimmed.count)")
@@ -264,7 +260,13 @@ final class SelectionAutoPopupCoordinator {
             if accepted {
                 // Drop untrustworthy anchors so the bubble parks near the mouse.
                 let usableAnchor = nearMouse ? anchorRect : nil
-                return SelectionReader.Result(text: trimmed, anchorRect: usableAnchor, source: selection?.source)
+                return SelectionReader.Result(
+                    text: trimmed,
+                    anchorRect: usableAnchor,
+                    source: selection?.source,
+                    isRichTextCandidate: selection?.isRichTextCandidate ?? false,
+                    didReadFromClipboard: selection?.didReadFromClipboard ?? false
+                )
             }
         }
 
@@ -274,7 +276,13 @@ final class SelectionAutoPopupCoordinator {
                 let fallbackText = AccessibilitySelectionHelpers.sanitizeSelectedText(fallback.text)
                 if fallbackText.count >= SelectionAutoPopupPolicy.minimumTextLength {
                     BubbleDebugLog.log("read: clipboard fallback ok textLen=\(fallbackText.count)")
-                    return SelectionReader.Result(text: fallbackText, anchorRect: nil, source: fallback.source)
+                    return SelectionReader.Result(
+                        text: fallbackText,
+                        anchorRect: nil,
+                        source: fallback.source,
+                        isRichTextCandidate: fallback.isRichTextCandidate,
+                        didReadFromClipboard: fallback.didReadFromClipboard
+                    )
                 }
             }
             BubbleDebugLog.log("read: clipboard fallback empty")

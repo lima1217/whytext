@@ -943,7 +943,9 @@ private struct SourceTextDisclosure: View {
     }
 
     private var preview: String {
-        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        MarkdownLinkUtils.stripMarkdownLinks(in: text)
+            .split(whereSeparator: \.isNewline)
+            .joined(separator: " ")
     }
 
     private func toggle() {
@@ -1106,6 +1108,15 @@ private struct ManualInputTextView: NSViewRepresentable {
     final class InputTextView: NSTextView {
         weak var coordinator: Coordinator?
         var placeholder = ""
+
+        override func paste(_ sender: Any?) {
+            if let rich = ClipboardSelectionFallbackService.readRichMarkdown(from: .general),
+               !rich.isEmpty {
+                insertText(rich, replacementRange: selectedRange())
+                return
+            }
+            super.paste(sender)
+        }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             let isReturn = event.keyCode == 36 || event.keyCode == 76

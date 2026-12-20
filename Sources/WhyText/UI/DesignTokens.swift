@@ -4,6 +4,16 @@ import SwiftUI
 // MARK: - Dynamic color helpers
 
 extension NSColor {
+    /// A dynamic `NSColor` that adapts to light and dark appearances on each draw.
+    static func dynamic(light: String, dark: String) -> NSColor {
+        NSColor(name: nil) { appearance in
+            if appearance.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark]) != nil {
+                return NSColor(hex: dark)
+            }
+            return NSColor(hex: light)
+        }
+    }
+
     /// Parse a hex string into an opaque or alpha-blended `NSColor`.
     /// Accepts `#RGB`, `#RRGGBB`, or `#RRGGBBAA`. Does not adapt to appearance on its own;
     /// pair with `Color.dynamic(light:dark:)` for automatic light/dark switching.
@@ -42,12 +52,7 @@ extension Color {
     /// The SwiftUI port of CSS `light-dark()`: the dynamic provider is evaluated on each draw,
     /// so the color tracks `System Settings → Appearance` without a re-launch.
     static func dynamic(light: String, dark: String) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            if appearance.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark]) != nil {
-                return NSColor(hex: dark)
-            }
-            return NSColor(hex: light)
-        })
+        Color(nsColor: NSColor.dynamic(light: light, dark: dark))
     }
 }
 
@@ -68,6 +73,8 @@ enum AstryxColor {
     /// Accent as text on a surface: 天水碧 in dark mode keeps 4.5:1 on form rows,
     /// where 铜绿 drops to 4.2. Same hue family, so it still reads as one color.
     static let accentText = Color.dynamic(light: "#426666", dark: "#5AA4AE")
+    /// AppKit counterpart for `NSTextView` links, using the same `accentText` palette.
+    static let accentTextNSColor = NSColor.dynamic(light: "#426666", dark: "#5AA4AE")
 
     /// Settings sidebar: a step warmer and darker than the window, flat (no material).
     static let sidebarBackground = Color.dynamic(light: "#EFECE7", dark: "#262421")
@@ -146,7 +153,7 @@ enum Radius {
 // MARK: - Typography
 // UI chrome fonts. Translation / explanation body size stays user-controlled
 // (`translationFontSize`); its line-height and paragraph rhythm live in
-// `MarkdownRenderer` (body ~1.55, paragraph spacing ~0.28× font size, single `\n`).
+// `MarkdownRenderer` (body ~1.55, paragraph spacing ~0.55× font size, single `\n`).
 
 enum AstryxFont {
     static let caption = Font.system(size: 10)

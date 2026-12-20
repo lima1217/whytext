@@ -29,6 +29,8 @@ public enum AccessibilitySelectionHelpers {
 
     public static func sanitizeSelectedText(_ raw: String) -> String {
         let normalizedLineEndings = raw
+            .replacingOccurrences(of: "\u{2029}", with: "\n\n")
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
 

@@ -11,12 +11,22 @@ public enum CJKLatinSpacer {
         var isInlineCode = false
         var isFencedCode = false
         var lineBacktickCount = 0
+        var linkDestinationDepth = 0
+        var isAngleAutolink = false
+        var isBareURL = false
 
-        for character in text {
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+
             if character == "\n" {
                 previous = nil
                 lineBacktickCount = 0
+                linkDestinationDepth = 0
+                isAngleAutolink = false
+                isBareURL = false
                 output.append(character)
+                index = text.index(after: index)
                 continue
             }
 
@@ -30,7 +40,75 @@ public enum CJKLatinSpacer {
                 }
                 output.append(character)
                 previous = character
+                index = text.index(after: index)
                 continue
+            }
+
+            if !isInlineCode && !isFencedCode {
+                // Skip Markdown link destinations `](...)` (supporting balanced parens in URLs).
+                if linkDestinationDepth > 0 {
+                    if character == "(" {
+                        linkDestinationDepth += 1
+                    } else if character == ")" {
+                        linkDestinationDepth -= 1
+                    } else if character.isWhitespace {
+                        linkDestinationDepth = 0
+                    }
+                    output.append(character)
+                    previous = character
+                    index = text.index(after: index)
+                    continue
+                }
+
+                if previous == "]", character == "(" {
+                    linkDestinationDepth = 1
+                    output.append(character)
+                    previous = character
+                    index = text.index(after: index)
+                    continue
+                }
+
+                // Skip angle-bracket autolinks `<https://...>`, `<http://...>`, `<mailto:...>`.
+                if isAngleAutolink {
+                    if character == ">" || character.isWhitespace {
+                        isAngleAutolink = false
+                    }
+                    output.append(character)
+                    previous = character
+                    index = text.index(after: index)
+                    continue
+                }
+
+                if character == "<", hasAutolinkPrefix(in: text, at: text.index(after: index)) {
+                    isAngleAutolink = true
+                    output.append(character)
+                    previous = character
+                    index = text.index(after: index)
+                    continue
+                }
+
+                // Skip bare `http://` / `https://` URLs.
+                if isBareURL {
+                    if isBareURLTerminator(character) {
+                        isBareURL = false
+                    } else {
+                        output.append(character)
+                        previous = character
+                        index = text.index(after: index)
+                        continue
+                    }
+                } else if hasHTTPPrefix(in: text, at: index) {
+                    isBareURL = true
+                    if let previous,
+                       !previous.isWhitespace,
+                       needsSpaceBetween(previous, character) {
+                        output.append(" ")
+                    }
+                    output.append(character)
+                    previous = character
+                    index = text.index(after: index)
+                    continue
+                }
             }
 
             if !isInlineCode,
@@ -44,9 +122,31 @@ public enum CJKLatinSpacer {
 
             output.append(character)
             previous = character
+            index = text.index(after: index)
         }
 
         return output
+    }
+
+    private static func hasHTTPPrefix(in text: String, at index: String.Index) -> Bool {
+        let rest = text[index...]
+        return rest.hasPrefix("https://") || rest.hasPrefix("http://")
+    }
+
+    private static func hasAutolinkPrefix(in text: String, at index: String.Index) -> Bool {
+        guard index < text.endIndex else { return false }
+        let rest = text[index...]
+        return rest.hasPrefix("https://") || rest.hasPrefix("http://") || rest.hasPrefix("mailto:")
+    }
+
+    private static func isBareURLTerminator(_ character: Character) -> Bool {
+        if character.isWhitespace { return true }
+        switch character {
+        case ")", "]", ">", "\"", "'", "。", "，", "、", "；", "：", "！", "？", "）", "】", "》", "」", "』":
+            return true
+        default:
+            return false
+        }
     }
 
     public static func needsSpaceBetween(_ lhs: Character, _ rhs: Character) -> Bool {

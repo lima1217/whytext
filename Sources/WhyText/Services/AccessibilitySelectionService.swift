@@ -13,6 +13,9 @@ struct SelectedTextResult: Equatable {
     var anchorRect: CGRect?
     /// The sentence around the selection, when the element exposes its text.
     var sentence: String? = nil
+    /// Whether the selection came from web / rich content where AX plain text may
+    /// drop paragraph breaks or hyperlinks.
+    var isRichTextCandidate: Bool = false
 }
 
 final class AccessibilitySelectionService {
@@ -23,6 +26,8 @@ final class AccessibilitySelectionService {
 
     private let markerRangeAttribute = "AXSelectedTextMarkerRange" as CFString
     private let markerStringAttribute = "AXStringForTextMarkerRange" as CFString
+    private let markerAttributedStringAttribute = "AXAttributedStringForTextMarkerRange" as CFString
+    private let rangeAttributedStringAttribute = kAXAttributedStringForRangeParameterizedAttribute as CFString
     private let boundsForRangeAttribute = "AXBoundsForRange" as CFString
     private let boundsForMarkerRangeAttribute = "AXBoundsForTextMarkerRange" as CFString
     private let descendantSearchAttributes: [CFString] = [
@@ -257,26 +262,42 @@ final class AccessibilitySelectionService {
     }
 
     private func selectedText(in element: AXUIElement) throws -> SelectedTextResult? {
-        if let text = nonEmptyTrimmed(copyStringAttribute(kAXSelectedTextAttribute as CFString, from: element)) {
-            let selectedRangeValue = copyAXValueAttribute(kAXSelectedTextRangeAttribute as CFString, from: element)
+        let isRichCandidate = isWebOrRichElement(element)
+
+        // Prefer marker-range attributed text first so WebKit/Chromium expose AXLink runs.
+        if let markerSelection = selectedTextFromMarkerRange(in: element, isRichTextCandidate: isRichCandidate) {
+            return markerSelection
+        }
+
+        let selectedRangeValue = copyAXValueAttribute(kAXSelectedTextRangeAttribute as CFString, from: element)
+        if let selectedRangeValue,
+           let attributedText = attributedTextForSelectedRange(in: element, selectedRangeValue: selectedRangeValue) {
+            let plainForSentence = MarkdownLinkUtils.stripMarkdownLinks(in: attributedText)
             return SelectedTextResult(
-                text: text,
-                anchorRect: selectedRangeValue.flatMap { selectedBounds(for: $0, in: element) },
-                sentence: selectedRangeValue.flatMap { sentence(around: $0, selectedText: text, in: element) }
+                text: attributedText,
+                anchorRect: selectedBounds(for: selectedRangeValue, in: element),
+                sentence: sentence(around: selectedRangeValue, selectedText: plainForSentence, in: element),
+                isRichTextCandidate: isRichCandidate
             )
         }
 
-        if let selectedRangeValue = copyAXValueAttribute(kAXSelectedTextRangeAttribute as CFString, from: element),
+        if let text = nonEmptyTrimmed(copyStringAttribute(kAXSelectedTextAttribute as CFString, from: element)) {
+            return SelectedTextResult(
+                text: text,
+                anchorRect: selectedRangeValue.flatMap { selectedBounds(for: $0, in: element) },
+                sentence: selectedRangeValue.flatMap { sentence(around: $0, selectedText: text, in: element) },
+                isRichTextCandidate: isRichCandidate
+            )
+        }
+
+        if let selectedRangeValue,
            let text = selectedText(for: selectedRangeValue, in: element) {
             return SelectedTextResult(
                 text: text,
                 anchorRect: selectedBounds(for: selectedRangeValue, in: element),
-                sentence: sentence(around: selectedRangeValue, selectedText: text, in: element)
+                sentence: sentence(around: selectedRangeValue, selectedText: text, in: element),
+                isRichTextCandidate: isRichCandidate
             )
-        }
-
-        if let markerSelection = selectedTextFromMarkerRange(in: element) {
-            return markerSelection
         }
 
         return nil
@@ -350,21 +371,53 @@ final class AccessibilitySelectionService {
         }
 
         if let attributedValue = copyAttributedStringAttribute("AXAttributedValue" as CFString, from: element),
-           let sliced = substring(attributedValue.string, utf16Range: range),
-           let text = nonEmptyTrimmed(sliced) {
+           let sliced = attributedSubstring(attributedValue, utf16Range: range),
+           let text = nonEmptyTrimmed(markdownText(from: sliced)) {
             return text
         }
 
         return nil
     }
 
-    private func selectedTextFromMarkerRange(in element: AXUIElement) -> SelectedTextResult? {
+    private func attributedTextForSelectedRange(in element: AXUIElement, selectedRangeValue: AXValue) -> String? {
+        var attributedValue: CFTypeRef?
+        let error = AXUIElementCopyParameterizedAttributeValue(
+            element,
+            rangeAttributedStringAttribute,
+            selectedRangeValue,
+            &attributedValue
+        )
+
+        if error == .success, let attributed = attributedValue as? NSAttributedString {
+            let converted = markdownText(from: attributed)
+            if let text = nonEmptyTrimmed(converted) {
+                return text
+            }
+        }
+
+        return nil
+    }
+
+    private func selectedTextFromMarkerRange(in element: AXUIElement, isRichTextCandidate: Bool) -> SelectedTextResult? {
         var markerRange: CFTypeRef?
         let markerError = AXUIElementCopyAttributeValue(element, markerRangeAttribute, &markerRange)
         guard markerError == .success, let markerRange else {
             return nil
         }
 
+        var attributedText: String?
+        var rawAttributed: CFTypeRef?
+        let attributedError = AXUIElementCopyParameterizedAttributeValue(
+            element,
+            markerAttributedStringAttribute,
+            markerRange,
+            &rawAttributed
+        )
+        if attributedError == .success, let attributed = rawAttributed as? NSAttributedString {
+            attributedText = nonEmptyTrimmed(markdownText(from: attributed))
+        }
+
+        var plainText: String?
         var markerText: CFTypeRef?
         let markerTextError = AXUIElementCopyParameterizedAttributeValue(
             element,
@@ -372,16 +425,80 @@ final class AccessibilitySelectionService {
             markerRange,
             &markerText
         )
+        if markerTextError == .success, let text = markerText as? String {
+            plainText = nonEmptyTrimmed(text)
+        }
 
-        guard markerTextError == .success, let markerText = markerText as? String else {
+        let chosenText: String
+        if let attributedText {
+            // Keep attributed text whenever it carries links or at least as many breaks.
+            if let plainText,
+               !MarkdownLinkUtils.containsMarkdownLinks(attributedText),
+               RichSelectionMatcher.shouldPreferRichCandidate(rich: plainText, over: attributedText) {
+                chosenText = plainText
+            } else {
+                chosenText = attributedText
+            }
+        } else if let plainText {
+            chosenText = plainText
+        } else {
             return nil
         }
 
-        guard let text = nonEmptyTrimmed(markerText) else {
+        return SelectedTextResult(
+            text: chosenText,
+            anchorRect: selectedBounds(forMarkerRange: markerRange, in: element),
+            isRichTextCandidate: isRichTextCandidate
+        )
+    }
+
+    private func markdownText(from attributed: NSAttributedString) -> String {
+        AttributedStringMarkdownConverter.convert(attributed) { raw in
+            self.resolveAXLinkURL(from: raw)
+        }
+    }
+
+    private func resolveAXLinkURL(from raw: Any) -> URL? {
+        if let url = raw as? URL {
+            return MarkdownLinkUtils.isAllowedExternalURL(url) ? url : nil
+        }
+        if let string = raw as? String {
+            return MarkdownLinkUtils.resolveExternalURL(string)
+        }
+        let cfValue = raw as CFTypeRef
+        guard CFGetTypeID(cfValue) == AXUIElementGetTypeID() else { return nil }
+        let linkElement = unsafeBitCast(cfValue, to: AXUIElement.self)
+        if let urlString = copyURLAttribute(webAreaURLAttribute, from: linkElement),
+           let url = URL(string: urlString),
+           MarkdownLinkUtils.isAllowedExternalURL(url) {
+            return url
+        }
+        if let parent = copyElementAttribute(kAXParentAttribute as CFString, from: linkElement),
+           let urlString = copyURLAttribute(webAreaURLAttribute, from: parent),
+           let url = URL(string: urlString),
+           MarkdownLinkUtils.isAllowedExternalURL(url) {
+            return url
+        }
+        return nil
+    }
+
+    private func attributedSubstring(_ attributed: NSAttributedString, utf16Range: CFRange) -> NSAttributedString? {
+        guard utf16Range.location != kCFNotFound, utf16Range.location >= 0, utf16Range.length > 0 else {
             return nil
         }
+        let end = utf16Range.location + utf16Range.length
+        guard end <= attributed.length else { return nil }
+        return attributed.attributedSubstring(from: NSRange(location: utf16Range.location, length: utf16Range.length))
+    }
 
-        return SelectedTextResult(text: text, anchorRect: selectedBounds(forMarkerRange: markerRange, in: element))
+    private func isWebOrRichElement(_ element: AXUIElement) -> Bool {
+        if copyStringAttribute(kAXRoleAttribute as CFString, from: element) == "AXWebArea" {
+            return true
+        }
+        if findNearestAncestor(withRole: "AXWebArea", startingAt: element, maxDepth: 12) != nil {
+            return true
+        }
+        return isKnownWebBrowserBundleID(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     }
 
     private func selectedBounds(for selectedRangeValue: AXValue, in element: AXUIElement) -> CGRect? {
@@ -805,6 +922,25 @@ final class AccessibilitySelectionService {
             || bundleID == "com.google.Chrome.canary"
             || bundleID == "com.google.Chrome.dev"
             || bundleID == "org.chromium.Chromium"
+            || bundleID == "company.thebrowser.Browser"
+            || bundleID == "company.thebrowser.dia"
+            || bundleID == "com.brave.Browser"
+            || bundleID == "com.microsoft.edgemac"
+            || bundleID == "com.vivaldi.Vivaldi"
+            || bundleID == "com.operasoftware.Opera"
+    }
+
+    private func isKnownWebBrowserBundleID(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        if isChromiumBundleID(bundleID) {
+            return true
+        }
+        return bundleID == "com.apple.Safari"
+            || bundleID == "com.apple.SafariTechnologyPreview"
+            || bundleID == "org.mozilla.firefox"
+            || bundleID == "org.mozilla.firefoxdeveloperedition"
+            || bundleID == "app.zen-browser.zen"
+            || bundleID == "com.kagi.kagimacOS"
     }
 
     private func elementKey(_ element: AXUIElement) -> Int {

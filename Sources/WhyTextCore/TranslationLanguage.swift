@@ -87,7 +87,8 @@ public enum TranslationDirection {
 
     /// Language family of `text` ("zh", "en", "ja", …), or nil when undecidable.
     public static func detectFamily(_ text: String) -> String? {
-        let sample = String(text.prefix(2000))
+        let stripped = MarkdownLinkUtils.stripMarkdownLinks(in: text)
+        let sample = String(stripped.prefix(2000))
         guard sample.contains(where: { $0.isLetter }) else { return nil }
 
         // Kana is unambiguous Japanese; kanji-only snippets would otherwise read as Chinese.
