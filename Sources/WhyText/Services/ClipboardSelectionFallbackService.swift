@@ -156,15 +156,16 @@ final class ClipboardSelectionFallbackService {
             return false
         }
 
-        let editTitles: Set<String> = ["Edit", "编辑", "編輯", "編集", "편집"]
-        let copyTitles: Set<String> = ["Copy", "拷贝", "复制", "拷貝", "コピー", "복사"]
+        let editTitles = ClipboardCopyMenuPolicy.editMenuTitles
 
         for menu in menus {
             let menuTitle = copyString(kAXTitleAttribute as CFString, from: menu) ?? ""
             let matchesEdit = editTitles.contains(menuTitle)
 
-            // Some apps expose Copy on the first level; most nest it under Edit.
-            if let copyItem = findMenuItem(titled: copyTitles, in: menu, depth: 0, maxDepth: matchesEdit ? 3 : 2) {
+            // Match by title only inside Edit. Outside it a localized title can
+            // name another command — Finder's File > Duplicate is "复制" in
+            // Simplified Chinese, and pressing it duplicates the selected file.
+            if let copyItem = findMenuItem(in: menu, depth: 0, maxDepth: matchesEdit ? 3 : 2, inEditMenu: matchesEdit) {
                 let error = AXUIElementPerformAction(copyItem, kAXPressAction as CFString)
                 return error == .success
             }
@@ -174,16 +175,20 @@ final class ClipboardSelectionFallbackService {
     }
 
     private func findMenuItem(
-        titled titles: Set<String>,
         in root: AXUIElement,
         depth: Int,
-        maxDepth: Int
+        maxDepth: Int,
+        inEditMenu: Bool
     ) -> AXUIElement? {
         if depth > maxDepth { return nil }
 
-        let matchesTitle = copyString(kAXTitleAttribute as CFString, from: root).map { titles.contains($0) } ?? false
-        let matchesCommandC = isCommandCMenuItem(root)
-        if matchesTitle || matchesCommandC {
+        let matches = ClipboardCopyMenuPolicy.isCopyMenuItem(
+            title: copyString(kAXTitleAttribute as CFString, from: root),
+            commandCharacter: copyString("AXMenuItemCmdChar" as CFString, from: root),
+            commandModifiers: copyInt("AXMenuItemCmdModifiers" as CFString, from: root),
+            inEditMenu: inEditMenu
+        )
+        if matches {
             // Prefer enabled items; still try press if enabled flag is unavailable.
             if copyBool(kAXEnabledAttribute as CFString, from: root) != false {
                 return root
@@ -192,21 +197,11 @@ final class ClipboardSelectionFallbackService {
 
         guard let children = copyChildren(from: root) else { return nil }
         for child in children {
-            if let match = findMenuItem(titled: titles, in: child, depth: depth + 1, maxDepth: maxDepth) {
+            if let match = findMenuItem(in: child, depth: depth + 1, maxDepth: maxDepth, inEditMenu: inEditMenu) {
                 return match
             }
         }
         return nil
-    }
-
-    private func isCommandCMenuItem(_ element: AXUIElement) -> Bool {
-        guard let cmdChar = copyString("AXMenuItemCmdChar" as CFString, from: element),
-              cmdChar.caseInsensitiveCompare("C") == .orderedSame else {
-            return false
-        }
-        // 0 means Command only (no Shift / Option / Control / NoCommand bit).
-        let modifiers = copyInt("AXMenuItemCmdModifiers" as CFString, from: element) ?? 0
-        return modifiers == 0
     }
 
     private func copyInt(_ attribute: CFString, from element: AXUIElement) -> Int? {

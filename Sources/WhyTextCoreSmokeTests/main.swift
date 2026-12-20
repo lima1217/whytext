@@ -10,6 +10,7 @@ enum WhyTextCoreSmokeTests {
         testTextChunker()
         testAccessibilitySelectionHelpers()
         testSelectionAutoPopupPolicy()
+        testClipboardCopyMenuPolicy()
         testSSEEventParser()
         testLLMStreamEventParser()
         testTranslationDirection()
@@ -271,6 +272,54 @@ enum WhyTextCoreSmokeTests {
                 allowMissingAnchor: true
             ),
             "single-character selection is ignored"
+        )
+    }
+
+    private static func testClipboardCopyMenuPolicy() {
+        expect(
+            ClipboardCopyMenuPolicy.isCopyMenuItem(
+                title: "复制",
+                commandCharacter: "D",
+                commandModifiers: 0,
+                inEditMenu: false
+            ) == false,
+            "Finder's File > Duplicate (\"复制\", ⌘D) must never be pressed as Copy"
+        )
+        expect(
+            ClipboardCopyMenuPolicy.isCopyMenuItem(
+                title: "拷贝",
+                commandCharacter: "C",
+                commandModifiers: 0,
+                inEditMenu: true
+            ),
+            "Edit > Copy is recognized by its title or ⌘C"
+        )
+        expect(
+            ClipboardCopyMenuPolicy.isCopyMenuItem(
+                title: "Copy",
+                commandCharacter: nil,
+                commandModifiers: nil,
+                inEditMenu: true
+            ),
+            "Edit menu title match does not require a key equivalent"
+        )
+        expect(
+            ClipboardCopyMenuPolicy.isCopyMenuItem(
+                title: "Duplicate",
+                commandCharacter: "C",
+                commandModifiers: 0,
+                inEditMenu: false
+            ),
+            "a Command-only-C item is Copy regardless of its menu"
+        )
+        expect(
+            ClipboardCopyMenuPolicy.isCopyMenuItem(
+                title: "Copy",
+                commandCharacter: "C",
+                commandModifiers: 1 << 19,
+                inEditMenu: false
+            ) == false,
+            "⌘⇧C is not Copy"
         )
     }
 
