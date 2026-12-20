@@ -814,7 +814,7 @@ private enum ProviderAdapter {
                 ? "high"
                 : nil
             // DeepSeek's sharper distribution prefers higher translation temperature
-            // (default 1.2) while non-DeepSeek endpoints default to 0.5; thinking or
+            // (default 1.0) while non-DeepSeek endpoints default to 0.5; thinking or
             // reasoning mode ignores/rejects temperature, so omit it there.
             let temperature: Double?
             if thinking?.type == "enabled" || reasoningEffort != nil {
@@ -835,7 +835,7 @@ private enum ProviderAdapter {
             return try JSONEncoder().encode(body)
         case .responses:
             // Standard translation is latency-sensitive and needs no reasoning; apply the
-            // provider's translation temperature (default 1.2 for DeepSeek, 0.5
+            // provider's translation temperature (default 1.0 for DeepSeek, 0.5
             // otherwise). Reasoning mode (explain or reasoning-enabled translate) uses
             // high reasoning effort, where OpenAI rejects `temperature`, so leave it unset.
             let effort = useReasoning ? "high" : "none"

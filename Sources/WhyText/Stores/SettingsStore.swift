@@ -714,7 +714,7 @@ struct LLMProvider: Identifiable, Codable, Hashable {
     }
 
     static let translationTemperatureRange: ClosedRange<Double> = 0.0...1.5
-    static let defaultDeepSeekTranslationTemperature = 1.2
+    static let defaultDeepSeekTranslationTemperature = 1.0
     static let defaultStandardTranslationTemperature = 0.5
 
     var id: UUID

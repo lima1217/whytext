@@ -451,12 +451,12 @@ public enum StateMachineSelfTests {
             fail("failed to decode captured responses payload")
         }
 
-        // DeepSeek defaults to 1.2 (by baseURL or model name), omits temperature in thinking explain mode,
+        // DeepSeek defaults to 1.0 (by baseURL or model name), omits temperature in thinking explain mode,
         // and honors manual per-provider overrides on both API modes.
         let deepSeekProvider = LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-chat", apiMode: .chatCompletions)
-        expect(deepSeekProvider.effectiveTranslationTemperature == 1.2, "DeepSeek provider should default to 1.2")
+        expect(deepSeekProvider.effectiveTranslationTemperature == 1.0, "DeepSeek provider should default to 1.0")
         let gatewayDeepSeek = LLMProvider(name: "Gateway", baseURL: "https://openrouter.ai/api", model: "deepseek/deepseek-chat", apiMode: .chatCompletions)
-        expect(gatewayDeepSeek.effectiveTranslationTemperature == 1.2, "DeepSeek model on third-party gateway should default to 1.2")
+        expect(gatewayDeepSeek.effectiveTranslationTemperature == 1.0, "DeepSeek model on third-party gateway should default to 1.0")
         let customTempProvider = LLMProvider(
             name: "RespCustom",
             baseURL: "https://example.test",
@@ -469,7 +469,7 @@ public enum StateMachineSelfTests {
         _ = try await chatClient.complete(request: translateRequest, provider: deepSeekProvider, apiKey: "sk-test")
         if let body = chatCapture.get(),
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
-            expect(json["temperature"] as? Double == 1.2, "DeepSeek chat translate should send temperature 1.2")
+            expect(json["temperature"] as? Double == 1.0, "DeepSeek chat translate should send temperature 1.0")
             if let messages = json["messages"] as? [[String: Any]] {
                 expect(messages.count == 2, "DeepSeek chat/completions should send system + user messages")
                 expect(messages[0]["role"] as? String == "system", "DeepSeek first message must be system")
@@ -626,7 +626,7 @@ public enum StateMachineSelfTests {
         var reasoningRequest = standardRequest
         reasoningRequest.enableReasoning = true
 
-        // 1. DeepSeek Chat Completions: standard uses disabled + temp 1.2; reasoning uses enabled without temperature/reasoning_effort.
+        // 1. DeepSeek Chat Completions: standard uses disabled + temp 1.0; reasoning uses enabled without temperature/reasoning_effort.
         let deepSeek = LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-chat", apiMode: .chatCompletions)
         _ = try await client.complete(request: standardRequest, provider: deepSeek, apiKey: "sk-test")
         _ = try await client.complete(request: reasoningRequest, provider: deepSeek, apiKey: "sk-test")
@@ -643,7 +643,7 @@ public enum StateMachineSelfTests {
         expect(captured.count == 4, "expected 4 captured payloads, got \(captured.count)")
 
         expect((captured[0]["thinking"] as? [String: Any])?["type"] as? String == "disabled", "standard DeepSeek translate disables thinking")
-        expect(captured[0]["temperature"] as? Double == 1.2, "standard DeepSeek translate keeps temperature 1.2")
+        expect(captured[0]["temperature"] as? Double == 1.0, "standard DeepSeek translate keeps temperature 1.0")
         expect(captured[0]["reasoning_effort"] == nil, "standard DeepSeek translate omits reasoning_effort")
 
         expect((captured[1]["thinking"] as? [String: Any])?["type"] as? String == "enabled", "reasoning DeepSeek translate enables thinking")
@@ -708,7 +708,7 @@ public enum StateMachineSelfTests {
             splitLongInput: true,
             glossaryHint: nil,
             contextHint: nil,
-            temperature: 1.2,
+            temperature: 1.0,
             reasoningEnabled: nil
         )
         let reasoningKey = HistoryCacheKey(
