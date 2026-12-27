@@ -76,22 +76,23 @@ struct TranslationSettingsView: View {
                     Image(systemName: "textformat.size.larger")
                         .foregroundStyle(AstryxColor.textSecondary)
                         .accessibilityHidden(true)
-                    Text(appModel.settingsStore.translationFontSize.formatted(.number.precision(.fractionLength(0))) + " pt")
-                        .font(AstryxFont.captionM)
+                    Text(appModel.settingsStore.translationFontSize.formatted(.number.precision(.fractionLength(0))) + "\u{00A0}pt")
+                        .font(AstryxFont.caption)
                         .monospacedDigit()
                         .foregroundStyle(AstryxColor.textSecondary)
-                        .frame(width: 40, alignment: .trailing)
+                        .frame(width: 42, alignment: .trailing)
                 }
             }
 
-            // Live sample so users judge reading size without leaving Settings.
-            Text(L10n.t("意外之喜：指偶然发生、结果令人愉快或有益的事情。"))
-                .font(.system(size: previewSize))
-                .foregroundStyle(AstryxColor.textPrimary)
-                .lineSpacing(previewSize * 0.35)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .settingsWell(padding: Spacing.x3)
+            // Live sample rendered with the real panel renderer so users judge exact
+            // font size, warm ink, and line rhythm without leaving Settings.
+            MarkdownTextView(
+                markdown: L10n.t("意外之喜：指偶然发生、结果令人愉快或有益的事情。"),
+                fontSize: previewSize
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingsWell(padding: Spacing.x3_5)
         }
     }
 
@@ -110,7 +111,8 @@ struct TranslationSettingsView: View {
                     .labelsHidden()
 
                     TextEditor(text: activeTemplateBinding)
-                        .font(AstryxFont.bodyMono)
+                        .font(AstryxFont.mono)
+                        .lineSpacing(3)
                         .scrollContentBackground(.hidden)
                         .frame(height: 172)
                         .settingsWell(padding: Spacing.x2)

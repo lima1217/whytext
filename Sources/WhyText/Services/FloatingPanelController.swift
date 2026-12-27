@@ -24,8 +24,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     /// shown again doesn't close the new one.
     private var presentationID = 0
 
-    /// Cap the reading column near ~60–75 Latin / ~30–35 CJK glyphs at default body size.
-    private let maxWidth: CGFloat = 560
+    /// Cap the reading column near ~60–65 Latin / ~31–36 CJK glyphs across 13–24pt body sizes.
+    private let maxWidth: CGFloat = 640
     private let minWidth: CGFloat = 280
     private let maxHeight: CGFloat = 560
     private let minHeight: CGFloat = 60

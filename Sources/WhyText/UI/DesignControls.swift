@@ -191,12 +191,12 @@ struct QuietLabelButton: View {
                     .foregroundStyle(isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(AstryxFont.captionMedium)
                     .foregroundStyle(isEnabled ? AstryxColor.textPrimary : AstryxColor.textDisabled)
                     .lineLimit(1)
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 11))
+                        .font(AstryxFont.micro)
                         .foregroundStyle(isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
                         .accessibilityHidden(true)
                 }

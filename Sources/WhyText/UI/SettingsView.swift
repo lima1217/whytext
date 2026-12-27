@@ -56,7 +56,7 @@ private struct SettingsSidebar: View {
                         .font(AstryxFont.bodySemibold)
                         .foregroundStyle(AstryxColor.textPrimary)
                     Text(appModel.updateChecker.currentVersion?.description ?? L10n.t("开发版"))
-                        .font(AstryxFont.captionM)
+                        .font(AstryxFont.caption)
                         .monospacedDigit()
                         .foregroundStyle(AstryxColor.textSecondary)
                 }
@@ -148,7 +148,7 @@ private struct SidebarRow: View {
                         .accessibilityHidden(true)
                 } else if let scent {
                     Text(scent)
-                        .font(AstryxFont.captionM)
+                        .font(AstryxFont.caption)
                         .monospacedDigit()
                         .foregroundStyle(isSelected ? Color.white.opacity(0.85) : AstryxColor.textSecondary)
                         .lineLimit(1)

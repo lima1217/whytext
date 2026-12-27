@@ -253,8 +253,9 @@ private struct HotKeyIssueRow: View {
                     .foregroundStyle(tone.color)
                     .accessibilityHidden(true)
                 Text(issue.message)
-                    .font(AstryxFont.captionM)
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.textPrimary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }

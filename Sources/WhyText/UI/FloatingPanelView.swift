@@ -5,19 +5,25 @@ import WhyTextCore
 private enum PanelTokens {
     static let horizontalPadding: CGFloat = Spacing.x4   // 16
     static let bottomPadding: CGFloat = Spacing.x4       // 16
-    static let bodyFontSize: CGFloat = 13
-    static let metaFontSize: CGFloat = 11
     static let iconSize: CGFloat = 13
-    /// Reading column: ~30–35 CJK / ~55–65 Latin glyphs at default 16pt body.
+    /// Reading column scales with user body font size (~31–34 CJK / ~58–65 Latin glyphs),
+    /// bounded so small sizes stay balanced and large sizes don't overrun the screen.
     static let minWidth: CGFloat = 360
-    static let idealWidth: CGFloat = 520
     static let minContentHeight: CGFloat = 72
-    static let maxHeight: CGFloat = 420
-    static let sourceMaxHeight: CGFloat = 120
+    static let maxHeight: CGFloat = 440
+    static let sourceMaxHeight: CGFloat = 128
     /// Matches the grouped-form sections in Settings.
     static let cardRadius: CGFloat = 10
     static let cardPadding: CGFloat = Spacing.x3
+    static let readingHorizontalPadding: CGFloat = Spacing.x4
+    static let readingVerticalPadding: CGFloat = Spacing.x3_5
     static let cardFill = Color.dynamic(light: "#FFFFFFA6", dark: "#FFFFFF0F")
+
+    static func idealWidth(for fontSize: CGFloat) -> CGFloat {
+        let readingColumn = fontSize * 31
+        let chromeWidth = (horizontalPadding + readingHorizontalPadding) * 2
+        return min(max(round(readingColumn + chromeWidth), 480), 640)
+    }
 }
 
 private extension View {
@@ -79,7 +85,7 @@ struct FloatingPanelView: View {
                     } icon: {
                         Image(systemName: footerMeta.icon)
                     }
-                    .font(.system(size: PanelTokens.metaFontSize))
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, PanelTokens.horizontalPadding + Spacing.x1)
@@ -126,25 +132,28 @@ struct FloatingPanelView: View {
     private var resultView: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.x3) {
-                    MarkdownTextView(markdown: displayText, fontSize: fontSize)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: Spacing.x3) {
+                        MarkdownTextView(markdown: displayText, fontSize: fontSize)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
-                        StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
-                            .transition(.opacity)
-                    }
+                        if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
+                            StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
+                                .transition(.opacity)
+                        }
 
-                    ForEach(appModel.panelState.followUps) { turn in
-                        FollowUpTurnView(turn: turn, fontSize: fontSize)
+                        ForEach(appModel.panelState.followUps) { turn in
+                            FollowUpTurnView(turn: turn, fontSize: fontSize)
+                        }
                     }
 
                     Color.clear
-                        .frame(height: 1)
+                        .frame(height: 0)
                         .id(Self.scrollBottomID)
                 }
-                .padding(PanelTokens.cardPadding)
+                .padding(.horizontal, PanelTokens.readingHorizontalPadding)
+                .padding(.vertical, PanelTokens.readingVerticalPadding)
                 .thinScroller()
             }
             .background(
@@ -157,7 +166,11 @@ struct FloatingPanelView: View {
                 proxy.scrollTo(Self.scrollBottomID, anchor: .bottom)
             }
         }
-        .frame(minWidth: PanelTokens.minWidth, idealWidth: PanelTokens.idealWidth, maxHeight: PanelTokens.maxHeight)
+        .frame(
+            minWidth: PanelTokens.minWidth,
+            idealWidth: PanelTokens.idealWidth(for: fontSize),
+            maxHeight: PanelTokens.maxHeight
+        )
     }
 
     private static let scrollBottomID = "result-bottom"
@@ -203,7 +216,7 @@ struct FloatingPanelView: View {
         }
         .frame(
             minWidth: PanelTokens.minWidth - PanelTokens.cardPadding * 2,
-            idealWidth: PanelTokens.idealWidth,
+            idealWidth: PanelTokens.idealWidth(for: fontSize),
             minHeight: PanelTokens.minContentHeight - PanelTokens.cardPadding * 2,
             alignment: .top
         )
@@ -259,7 +272,8 @@ struct FloatingPanelView: View {
                     .accessibilityHidden(true)
                 Text(message)
                     .foregroundStyle(AstryxColor.textPrimary)
-                    .font(.system(size: PanelTokens.bodyFontSize))
+                    .font(AstryxFont.body)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -445,7 +459,8 @@ struct FloatingPanelTitlebarView: View {
 
                     if let activityTitle {
                         Text(activityTitle)
-                            .font(.system(size: PanelTokens.metaFontSize, weight: .medium))
+                            .font(AstryxFont.microMedium)
+                            .tracking(TypeRhythm.microTracking)
                             .foregroundStyle(statusTone.color)
                             .lineLimit(1)
                     }
@@ -669,7 +684,7 @@ private struct LoadingStageLabel: View {
         HStack(spacing: Spacing.x1_5) {
             StreamingPulseDot()
             Text(message(elapsed: elapsed))
-                .font(.system(size: PanelTokens.metaFontSize, weight: .medium))
+                .font(AstryxFont.captionMedium)
                 .foregroundStyle(AstryxColor.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -726,7 +741,7 @@ private struct StreamingIndicatorRow: View {
             HStack(spacing: Spacing.x1_5) {
                 StreamingPulseDot()
                 Text(label)
-                    .font(.system(size: PanelTokens.metaFontSize))
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.textSecondary)
                     .monospacedDigit()
             }
@@ -866,7 +881,8 @@ private struct TargetLanguageMenu: View {
             }
         } label: {
             Label(current.displayName, systemImage: "arrow.right")
-                .font(.system(size: 11, weight: .medium))
+                .font(AstryxFont.microMedium)
+                .tracking(TypeRhythm.microTracking)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
@@ -895,18 +911,18 @@ private struct SourceTextDisclosure: View {
             Button(action: toggle) {
                 HStack(spacing: Spacing.x1_5) {
                     Text(L10n.t("原文"))
-                        .font(.system(size: PanelTokens.metaFontSize, weight: .semibold))
+                        .font(AstryxFont.captionMedium)
                         .foregroundStyle(AstryxColor.textPrimary)
                     if !isExpanded {
                         Text(preview)
-                            .font(.system(size: PanelTokens.metaFontSize))
+                            .font(AstryxFont.caption)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     Spacer(minLength: 0)
                     if text.count >= 80 {
                         Text(L10n.f("%@ 字", text.count.formatted()))
-                            .font(.system(size: PanelTokens.metaFontSize))
+                            .font(AstryxFont.micro)
                             .monospacedDigit()
                             .foregroundStyle(AstryxColor.textSecondary)
                     }
@@ -915,7 +931,7 @@ private struct SourceTextDisclosure: View {
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }
                 .foregroundStyle(AstryxColor.textSecondary)
-                .padding(.horizontal, PanelTokens.cardPadding)
+                .padding(.horizontal, PanelTokens.readingHorizontalPadding)
                 .padding(.vertical, Spacing.x2)
                 .contentShape(Rectangle())
             }
@@ -923,16 +939,20 @@ private struct SourceTextDisclosure: View {
             .accessibilityLabel(isExpanded ? L10n.t("收起原文") : L10n.t("展开原文"))
 
             if isExpanded {
-                Divider()
-                    .padding(.horizontal, PanelTokens.cardPadding)
+                Rectangle()
+                    .fill(AstryxColor.border)
+                    .frame(height: 0.5)
+                    .padding(.horizontal, PanelTokens.readingHorizontalPadding)
                 ScrollView {
                     Text(text)
-                        .font(.system(size: PanelTokens.bodyFontSize))
+                        .font(AstryxFont.body)
+                        .lineSpacing(4)
                         .foregroundStyle(AstryxColor.textSecondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(PanelTokens.cardPadding)
+                        .padding(.horizontal, PanelTokens.readingHorizontalPadding)
+                        .padding(.vertical, Spacing.x3)
                         .thinScroller()
                 }
                 .frame(maxHeight: PanelTokens.sourceMaxHeight)
@@ -968,7 +988,8 @@ private struct ManualInputView: View {
             if let hint = appModel.panelState.inputHint {
                 HStack(spacing: Spacing.x2) {
                     Text(hint)
-                        .font(.system(size: PanelTokens.metaFontSize))
+                        .font(AstryxFont.caption)
+                        .lineSpacing(2)
                         .foregroundStyle(AstryxColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -989,8 +1010,13 @@ private struct ManualInputView: View {
                 onSubmit: { submit(.translate) },
                 onEscape: { appModel.closePanel() }
             )
-            .frame(minWidth: PanelTokens.minWidth, idealWidth: PanelTokens.idealWidth, minHeight: 96, maxHeight: 160)
-            .panelCard()
+            .frame(
+                minWidth: PanelTokens.minWidth,
+                idealWidth: PanelTokens.idealWidth(for: CGFloat(appModel.settingsStore.translationFontSize)),
+                minHeight: 96,
+                maxHeight: 160
+            )
+            .panelCard(padding: PanelTokens.readingHorizontalPadding)
 
             HStack(spacing: Spacing.half) {
                 PanelIconButton(systemName: "text.viewfinder", label: L10n.t("截图识别")) {
@@ -1050,7 +1076,8 @@ private struct ManualInputTextView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.font = .systemFont(ofSize: fontSize)
-        textView.textColor = .labelColor
+        textView.textColor = AstryxColor.textPrimaryNSColor
+        textView.defaultParagraphStyle = MarkdownRenderer.inputParagraphStyle(fontSize: fontSize)
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = true
@@ -1081,6 +1108,7 @@ private struct ManualInputTextView: NSViewRepresentable {
             textView.string = text
         }
         textView.font = .systemFont(ofSize: fontSize)
+        textView.defaultParagraphStyle = MarkdownRenderer.inputParagraphStyle(fontSize: fontSize)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -1151,7 +1179,7 @@ private struct HistoryNoteRow: View {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 10))
             Text(L10n.t("来自最近记录，未重新请求"))
-                .font(.system(size: PanelTokens.metaFontSize))
+                .font(AstryxFont.caption)
             Spacer(minLength: 0)
             PanelIconButton(systemName: "arrow.clockwise", label: L10n.t("重新生成")) {
                 appModel.regenerate()
@@ -1171,17 +1199,22 @@ private struct FollowUpTurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.x2) {
-            Divider()
+            Rectangle()
+                .fill(AstryxColor.border)
+                .frame(height: 0.5)
+                .padding(.top, Spacing.x1)
+                .padding(.bottom, Spacing.half)
 
             Label {
                 Text(turn.question)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "arrow.turn.down.right")
                     .foregroundStyle(AstryxColor.accent)
             }
-            .font(.system(size: PanelTokens.bodyFontSize, weight: .medium))
+            .font(AstryxFont.bodyMedium)
             .foregroundStyle(AstryxColor.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1191,7 +1224,8 @@ private struct FollowUpTurnView: View {
                         .padding(.top, 5)
                         .accessibilityHidden(true)
                     Text(error)
-                        .font(.system(size: PanelTokens.bodyFontSize))
+                        .font(AstryxFont.body)
+                        .lineSpacing(3)
                         .foregroundStyle(AstryxColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -1287,7 +1321,8 @@ private struct FollowUpTextField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: PanelTokens.bodyFontSize)
+        field.font = .systemFont(ofSize: 13)
+        field.textColor = AstryxColor.textPrimaryNSColor
         field.placeholderString = placeholder
         field.lineBreakMode = .byTruncatingHead
         field.cell?.isScrollable = true

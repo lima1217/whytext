@@ -148,12 +148,37 @@ enum UISnapshotHarness {
         error.errorMessage = L10n.t("请先在设置中填写 API Key")
         error.errorNeedsSettings = true
 
+        var rich = PanelState()
+        rich.selectedText = "Good typography establishes hierarchy through proximity, measured line length, and optical balance rather than stacking borders."
+        rich.resultText = """
+        ## 排版与层级
+
+        排版的本质是信息传递与注意力分配。正文混合 `line-height: 1.6` 与西文 Typography 时，保持统一的行高节奏比刻意放大字号更重要。
+
+        ### 关键做法
+
+        - 用**内紧外松**的留白区分归属：标题上方留白约 2.5–3 倍于下方，不靠生硬分隔线也能分清章节。
+        - 行内等宽代码 `SF Mono` 比正文略小一档，避免在段落里显得偏重。
+
+        > 相关的内容排得近，无关的区块隔得远。
+        """
+        rich.lastAction = .explain
+        rich.lastInputText = rich.selectedText
+        rich.targetLanguage = .simplifiedChinese
+        rich.phase = .result
+        rich.followUps = [
+            FollowUpTurn(
+                question: "中英文混排时行高为什么容易不齐？",
+                answer: "英文字体与中文字体的自然行高不同，改用统一的 `minimumLineHeight` 可以让两类文字落在同一条垂直韵律上。"
+            ),
+        ]
+
         var input = PanelState()
         input.phase = .input
         input.inputHint = L10n.t("未授权辅助功能，读不到选中文本。可以直接输入或粘贴：")
         input.inputNeedsAccessibility = true
 
-        return [("result", result), ("loading", loading), ("streaming", streaming), ("error", error), ("input", input)]
+        return [("result", result), ("rich", rich), ("loading", loading), ("streaming", streaming), ("error", error), ("input", input)]
     }
 
     private static func capture<V: View>(_ view: V, size: NSSize?, appearance: NSAppearance?, to url: URL) {

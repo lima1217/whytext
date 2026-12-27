@@ -81,12 +81,13 @@ struct SettingsPage<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.x2_5) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.x3) {
                 Text(pane.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(AstryxFont.pageTitle)
+                    .tracking(TypeRhythm.titleTracking)
                     .foregroundStyle(AstryxColor.textPrimary)
                 Text(pane.subtitle)
-                    .font(AstryxFont.captionM)
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -116,12 +117,13 @@ struct SettingsRowLabel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.half) {
+        VStack(alignment: .leading, spacing: Spacing.x1) {
             Text(title)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(AstryxFont.captionM)
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.textSecondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -149,7 +151,7 @@ struct SetupStatus: View {
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(AstryxFont.captionM)
+                .font(AstryxFont.caption)
         }
         .foregroundStyle(ready ? AstryxColor.textSecondary : AstryxColor.accentText)
         .fixedSize()
@@ -162,7 +164,8 @@ struct StatusBadge: View {
 
     var body: some View {
         Label(text, systemImage: tone.icon)
-            .font(.system(size: 11, weight: .medium))
+            .font(AstryxFont.microMedium)
+            .tracking(TypeRhythm.microTracking)
             .labelStyle(.titleAndIcon)
             .foregroundStyle(tone.color)
             .padding(.horizontal, Spacing.x2)
@@ -180,8 +183,9 @@ struct CaptionText: View {
 
     var body: some View {
         Text(text)
-            .font(AstryxFont.captionM)
+            .font(AstryxFont.caption)
             .foregroundStyle(AstryxColor.textSecondary)
+            .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -202,7 +206,7 @@ struct DisclosureSectionHeader: View {
                     StatusBadge(text: summary, tone: .danger)
                 } else {
                     Text(summary)
-                        .font(AstryxFont.captionM)
+                        .font(AstryxFont.caption)
                         .foregroundStyle(summaryTone == .warning ? AstryxColor.accentText : AstryxColor.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)

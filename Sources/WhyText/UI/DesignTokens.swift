@@ -67,6 +67,12 @@ enum AstryxColor {
     static let textSecondary = Color.dynamic(light: "#66625C", dark: "#ADA79F")
     static let textDisabled = Color.dynamic(light: "#A39E96", dark: "#5A5650")
 
+    /// AppKit ink counterparts matching the warm-gray palette for `NSTextView`.
+    static let textPrimaryNSColor = NSColor.dynamic(light: "#1D1B18", dark: "#F4F1EC")
+    static let textSecondaryNSColor = NSColor.dynamic(light: "#66625C", dark: "#ADA79F")
+    static let codeFillNSColor = NSColor.dynamic(light: "#3C28140D", dark: "#FFF5E612")
+    static let borderEmphasizedNSColor = NSColor.dynamic(light: "#D3CEC6", dark: "#57534D")
+
     /// The one emphasis color: 黛绿 (light) / 铜绿 (dark), from the Chinese traditional palette.
     /// Selection, switches, primary buttons, attention dots, active star/pin.
     static let accent = Color.dynamic(light: "#426666", dark: "#549688")
@@ -151,29 +157,38 @@ enum Radius {
 }
 
 // MARK: - Typography
-// UI chrome fonts. Translation / explanation body size stays user-controlled
-// (`translationFontSize`); its line-height and paragraph rhythm live in
-// `MarkdownRenderer` (body ~1.55, paragraph spacing ~0.55× font size, single `\n`).
+// Four-step UI type scale (11 / 12 / 13 / 16 pt); see docs/design/guidelines.md §3.
+// Translation / explanation body size stays user-controlled (`translationFontSize`,
+// default 15pt); its line-height, heading proximity, and paragraph rhythm live in
+// `MarkdownRenderer`.
 
 enum AstryxFont {
-    static let caption = Font.system(size: 10)
-    static let captionM = Font.system(size: 12)
+    static let micro = Font.system(size: 11)
+    static let microMedium = Font.system(size: 11, weight: .medium)
+    // Monospaced: diagnostics reports in compact 11pt slots.
+    static let microMono = Font.system(size: 11, weight: .regular, design: .monospaced)
+
+    static let caption = Font.system(size: 12)
+    static let captionMedium = Font.system(size: 12, weight: .medium)
+    // Monospaced: API keys, URLs, model IDs, shortcuts, and prompt editors.
+    // Sized one step below 13pt proportional body so monospaced glyphs match visually.
+    static let mono = Font.system(size: 12, weight: .regular, design: .monospaced)
+
     static let body = Font.system(size: 13)
-    static let bodySemibold = Font.system(size: 13, weight: .semibold)
     static let bodyMedium = Font.system(size: 13, weight: .medium)
-    static let bodyMono = Font.system(size: 13, weight: .regular, design: .monospaced)
-    static let label = Font.system(size: 13, weight: .medium)
-    static let heading3 = Font.system(size: 13, weight: .bold)
-    static let heading4 = Font.system(size: 14, weight: .bold)
+    static let bodySemibold = Font.system(size: 13, weight: .semibold)
+
+    static let pageTitle = Font.system(size: 16, weight: .semibold)
 }
 
 // MARK: - Type rhythm
-// Tracking is size-specific (Apple UI Typography): small chrome gets a slight positive
-// track; body stays near 0. Applied where we control Text directly.
+// Tracking is size-specific: larger headings tighten slightly; small pills open slightly.
 
 enum TypeRhythm {
-    /// Small uppercase section labels — positive tracking for legibility.
-    static let sectionTracking: CGFloat = 0.4
+    /// Page titles tighten slightly so larger glyphs stay cohesive.
+    static let titleTracking: CGFloat = -0.25
+    /// Compact 11pt badges and pills open slightly for legibility.
+    static let microTracking: CGFloat = 0.1
 }
 
 // MARK: - Unified semantic tone

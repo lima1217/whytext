@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import WhyTextCore
 
@@ -806,6 +807,79 @@ public enum StateMachineSelfTests {
             plainCopied == "第一段。\n\n第二段。\n\n• 项一\n• 项二",
             "plain pasteboard export preserves paragraph blank lines and tight lists, got: \(plainCopied.debugDescription)"
         )
+
+        // 4b. Typography invariants: uniform size-adaptive line height, asymmetric heading
+        // proximity (wider above than below), hanging-indent lists, blockquote indent,
+        // calibrated inline code size, and zero trailing spacing on the last block.
+        let bodySize: CGFloat = 15
+        expect(MarkdownRenderer.bodyLineHeight(for: 15) == 24, "15pt body line height should be 24pt (1.60x)")
+        expect(
+            MarkdownRenderer.bodyLineHeight(for: 24) / 24 < MarkdownRenderer.bodyLineHeight(for: 13) / 13,
+            "relative line height should taper slightly as font size grows"
+        )
+
+        let richMarkdown = """
+        导语段落包含 `inline_code` 与英文 Typography 混排。
+
+        ## 分节标题
+
+        标题后的正文段落。
+
+        - 列表项一
+        - 列表项二
+
+        > 引用内容
+        """
+        let rich = MarkdownRenderer.renderNSAttributedString(richMarkdown, fontSize: bodySize)
+        let richNS = rich.string as NSString
+
+        func style(of substring: String) -> NSParagraphStyle? {
+            let range = richNS.range(of: substring)
+            guard range.location != NSNotFound else { return nil }
+            return rich.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
+        }
+
+        let introStyle = style(of: "导语段落")
+        let headingStyle = style(of: "分节标题")
+        let listItem1Style = style(of: "列表项一")
+        let quoteStyle = style(of: "引用内容")
+
+        expect(introStyle != nil && headingStyle != nil, "intro and heading must have paragraph styles")
+        if let introStyle, let headingStyle {
+            expect(
+                introStyle.paragraphSpacing >= headingStyle.paragraphSpacing * 2,
+                "space before heading (\(introStyle.paragraphSpacing)) must be at least 2x space after heading (\(headingStyle.paragraphSpacing))"
+            )
+            expect(
+                introStyle.minimumLineHeight == 24 && introStyle.maximumLineHeight == 0,
+                "body should use 24pt minimumLineHeight with uncapped maximumLineHeight"
+            )
+            expect(headingStyle.hyphenationFactor == 0, "headings must disable hyphenation")
+        }
+        if let listItem1Style {
+            expect(
+                listItem1Style.headIndent > 0 && listItem1Style.firstLineHeadIndent == 0,
+                "list items must use hanging indent"
+            )
+            expect(
+                listItem1Style.paragraphSpacing < round(bodySize * 0.65),
+                "sibling list items should stay tighter than body paragraphs"
+            )
+        }
+        if let quoteStyle {
+            expect(quoteStyle.firstLineHeadIndent > 0 && quoteStyle.headIndent > 0, "blockquotes must indent")
+            expect(quoteStyle.paragraphSpacing == 0, "last block must have zero trailing paragraphSpacing")
+        }
+
+        let codeRange = richNS.range(of: "inline_code")
+        expect(codeRange.location != NSNotFound, "inline code span must render")
+        if codeRange.location != NSNotFound,
+           let codeFont = rich.attribute(.font, at: codeRange.location, effectiveRange: nil) as? NSFont {
+            expect(
+                codeFont.pointSize < bodySize && codeFont.pointSize >= bodySize * 0.85,
+                "inline code font (\(codeFont.pointSize)) must calibrate smaller than body (\(bodySize))"
+            )
+        }
 
         // 5. Prompt injects paragraph blank-line hint and link-preservation hint only when applicable.
         let linkedMultiPara = UnifiedTranslationRequest(

@@ -126,7 +126,7 @@ struct PermissionsSettingsView: View {
             VStack(alignment: .leading, spacing: Spacing.x2) {
                 if !appModel.selectionDiagnosticsTextPreview.isEmpty {
                     Text(L10n.f("选中文本预览：%@", appModel.selectionDiagnosticsTextPreview))
-                        .font(AstryxFont.captionM)
+                        .font(AstryxFont.caption)
                         .lineLimit(2)
                         .textSelection(.enabled)
                 }
@@ -134,7 +134,8 @@ struct PermissionsSettingsView: View {
                 if !appModel.selectionDiagnosticsReport.isEmpty {
                     ScrollView {
                         Text(appModel.selectionDiagnosticsReport)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(AstryxFont.microMono)
+                            .lineSpacing(2)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

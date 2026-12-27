@@ -139,7 +139,7 @@ private struct GlossaryRow: View {
                 .textFieldStyle(.roundedBorder)
 
             Text(TranslationLanguage(rawValue: entry.targetLanguage)?.displayName ?? entry.targetLanguage)
-                .font(AstryxFont.captionM)
+                .font(AstryxFont.caption)
                 .foregroundStyle(AstryxColor.textSecondary)
                 .lineLimit(1)
 

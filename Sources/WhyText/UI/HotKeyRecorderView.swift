@@ -8,8 +8,9 @@ struct HotKeyRecorderView: View {
 
     var body: some View {
         HStack(spacing: Spacing.x2) {
+            // Monospaced: shortcut keycaps read cleanly with uniform glyph width.
             Text(isRecording ? L10n.t("按键中…") : (shortcut?.displayString ?? L10n.t("未设置")))
-                .font(AstryxFont.bodyMono)
+                .font(AstryxFont.mono)
                 .foregroundStyle(shortcut == nil || isRecording ? AstryxColor.textSecondary : AstryxColor.textPrimary)
                 .padding(.horizontal, Spacing.x2_5)
                 .padding(.vertical, Spacing.x1)

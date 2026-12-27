@@ -405,7 +405,7 @@ final class SettingsStore: ObservableObject {
             self.splitLongInput = true
             self.autoPopupOnSelection = true
             self.enableTranslationReasoning = false
-            self.translationFontSize = 16
+            self.translationFontSize = 15
             let languages = TranslationLanguage.defaultPair(preferredLanguages: Locale.preferredLanguages)
             self.primaryLanguage = languages.primary
             self.secondaryLanguage = languages.secondary
@@ -691,7 +691,7 @@ private struct PersistedSettings: Codable {
         self.splitLongInput = try container.decodeIfPresent(Bool.self, forKey: .splitLongInput) ?? true
         self.autoPopupOnSelection = try container.decodeIfPresent(Bool.self, forKey: .autoPopupOnSelection) ?? true
         self.enableTranslationReasoning = try container.decodeIfPresent(Bool.self, forKey: .enableTranslationReasoning) ?? false
-        self.translationFontSize = try container.decodeIfPresent(Double.self, forKey: .translationFontSize) ?? 16
+        self.translationFontSize = try container.decodeIfPresent(Double.self, forKey: .translationFontSize) ?? 15
         // Unknown codes (e.g. from a newer build) fall back rather than wiping all settings.
         self.primaryLanguage = (try? container.decodeIfPresent(TranslationLanguage.self, forKey: .primaryLanguage)) ?? .simplifiedChinese
         self.secondaryLanguage = (try? container.decodeIfPresent(TranslationLanguage.self, forKey: .secondaryLanguage)) ?? .english

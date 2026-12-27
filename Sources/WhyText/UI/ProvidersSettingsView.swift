@@ -106,7 +106,7 @@ struct ProvidersSettingsView: View {
                                 .font(AstryxFont.bodyMedium)
                                 .foregroundStyle(AstryxColor.textPrimary)
                             Text(template.subtitle)
-                                .font(AstryxFont.captionM)
+                                .font(AstryxFont.caption)
                                 .foregroundStyle(AstryxColor.textSecondary)
                         }
                         Spacer()
@@ -254,7 +254,7 @@ private struct ProviderDetailView: View {
                         }
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
+                        .font(AstryxFont.mono)
 
                         Button {
                             showAPIKey.toggle()
@@ -303,8 +303,9 @@ private struct ProviderDetailView: View {
 
                     if !report.message.isEmpty {
                         Text(report.message)
-                            .font(AstryxFont.captionM)
+                            .font(AstryxFont.caption)
                             .foregroundStyle(AstryxColor.textSecondary)
+                            .lineSpacing(2)
                             .monospacedDigit()
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -397,7 +398,7 @@ private struct ProviderDetailView: View {
             )
             if apiKeyIsEmpty, let url = apiKeyPageURL {
                 Link(L10n.t("获取 API Key"), destination: url)
-                    .font(AstryxFont.captionM)
+                    .font(AstryxFont.caption)
                     .foregroundStyle(AstryxColor.accentText)
             }
         }
@@ -446,7 +447,7 @@ private struct ProviderDetailView: View {
                     .accessibilityLabel(L10n.t("翻译温度"))
 
                 Text(currentText)
-                    .font(AstryxFont.captionM)
+                    .font(AstryxFont.caption)
                     .monospacedDigit()
                     .foregroundStyle(AstryxColor.textSecondary)
                     .frame(width: 28, alignment: .trailing)
@@ -491,7 +492,7 @@ private struct ProviderDetailView: View {
             TextField(title, text: text, prompt: Text(placeholder))
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
-                .font(monospaced ? .system(.body, design: .monospaced) : .body)
+                .font(monospaced ? AstryxFont.mono : AstryxFont.body)
         }
     }
 
