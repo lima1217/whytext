@@ -8,8 +8,9 @@ macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`
 - Optional pre-commit hook: `git config core.hooksPath .githooks`.
 - **After code changes**: once `./scripts/check.sh` passes, proactively commit and push.
 
-## Architecture map
+## Architecture & vocabulary
 
+- **Vocabulary**: `GLOSSARY.md` — dual-track engineering & UI vocabulary (canonical macOS/AppKit/LLM/HCI terms, UI copy, invariants, and semantic `_Avoid_` list).
 - **Translation pipeline**: `Sources/WhyText/AppModel.swift` → `Services/TranslationSession.swift` → `Services/PromptRunner.swift` → `Services/LLMClient.swift`.
 - **Non-activating `NSPanel` & selection HUD**: `UI/FloatingPanelView.swift`, `Services/FloatingPanelController.swift`, `Services/SelectionBubbleController.swift`.
 - **Settings**: `UI/SettingsDesignSystem.swift` (`SettingsPane`), `UI/SettingsView.swift`, and `UI/*SettingsView.swift` (auto-discovered by `scripts/ux-audit.py`; pane changes also update `docs/manual-checklist.md`).
