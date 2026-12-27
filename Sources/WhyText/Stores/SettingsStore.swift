@@ -4,6 +4,37 @@ import WhyTextCore
 
 final class SettingsStore: ObservableObject {
     static let defaultTranslatePromptTemplate = """
+        将 `<source_text>` 中的英文译为克制、平实、符合现代简体中文习惯的译文。
+
+        ## 规则
+
+        - **忠实克制**：保持原文的程度与评价色彩，不拔高语气，不硬凑四字成语；英文省略与指代（`it/they/that` 等）仅在直译生歧义时按上下文还原所指。
+        - **术语一致**：通用词译为中文，高频领域术语按业内习惯保留或译出；全篇核心术语锁定唯一译法。
+        - **中文句法**：拆开长定语并核对修饰落点；将被动语态、名物化与虚动词（进行/提供/允许/使之）改写为直接的中文主动短句，语境清晰时省去多余的主语、代词与「一个」；按中文气口顺接隐含因果与过渡，保留原文的语气、吐槽感与短句节奏。
+        - **正面陈述**：转折直接正面陈述或拆句，禁用「并非……而是」「不仅……更」及句尾「，而不是……」等否定对照套话；仅在原文明确表达动作替换或取舍（如 `Instead of X, Y`）时用口语自然衔接。
+        - **标点与数字**：原文破折号与插入语改用逗号、冒号、括号或拆句，全篇禁用破折号（`——`）；单句至多一个冒号，连词前不用顿号；大数字按「万、亿、万亿」换算并核对量级。
+
+        ## 译风示范
+
+        原文：
+        Instead of patching the legacy build script, we scrapped it. The old setup was slower than needed—annoying enough to drag out every release. We no longer have a neat plugin layer, and you can’t keep a tool that’s completely generic and also finishes in under a second. We used wrappers to tame complex configs, but if a generator can maintain them, the tradeoff pays off.
+
+        译文：
+        我们没再给旧构建脚本打补丁，而是直接把它砍掉了。原先那套方案慢得没必要，每次发布都被它拖长，实在让人烦心。精巧的插件层确实没了，毕竟一个工具不可能既做到完全通用，又在一秒内跑完。过去我们靠封装层来驯服复杂配置，但只要生成器能把它们维护好，这个取舍就值了。
+
+        ## 输出
+
+        完整翻译标题与正文，保留分段、行内代码与 Markdown 链接。只输出最终译文，不附前后说明；仅在原文含难译典故或关键术语时，于文末附简短「译者注」。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
+
+    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    static let legacyTranslatePromptTemplates = [
+        // Earlier editorial default with verbose rules, heavier idiom phrasing in exemplar, and no weak-verb/pronoun pruning.
+        """
         你是一位中英双语编辑，请将 `<source_text>` 中的英文内容译为地道、自然、富有汉语节奏感的简体中文。
 
         ## 翻译原则
@@ -37,10 +68,7 @@ final class SettingsStore: ObservableObject {
         <source_text>
         {{text}}
         </source_text>
-        """
-
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
-    static let legacyTranslatePromptTemplates = [
+        """,
         // Earlier expanded editorial style-guide default before adding domain-aware terminology and style exemplar.
         """
         你是一位资深的中英双语编辑与译者，擅长将英文文章转化为地道、精炼、富有汉语节奏感的简体中文。请将用户提供的原文翻译为简体中文。
