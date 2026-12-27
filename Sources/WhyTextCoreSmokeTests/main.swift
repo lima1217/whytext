@@ -616,7 +616,7 @@ enum WhyTextCoreSmokeTests {
         expect(terms("the moat", [entry("moat", " ")]).isEmpty, "blank renderings are ignored")
 
         expect(GlossaryMatcher.hint(for: []) == nil, "no matches, no hint")
-        expect(GlossaryMatcher.hint(for: [entry(" moat ", "护城河")]) == "下列术语按给定译法翻译，不要改用别的说法：\n- moat → 护城河",
+        expect(GlossaryMatcher.hint(for: [entry(" moat ", "护城河")]) == "术语表强约束（全篇严格沿用以下指定译名）：\n- moat → 护城河",
                "hint lists term → rendering")
 
         expect(GlossaryEntry.suggestedRendering(from: "\n 护城河 \n（比喻竞争壁垒）") == "护城河", "suggested rendering is the first line")

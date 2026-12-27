@@ -157,9 +157,9 @@ final class PromptRunner: Sendable {
         let header: String
         switch mode {
         case .translate:
-            header = "请将下面内容翻译为\(targetLanguage)："
+            header = "将以下原文译为\(targetLanguage)："
         case .explain:
-            header = "请用\(targetLanguage)解释下面内容："
+            header = "用\(targetLanguage)对以下文本作语境释义："
         }
 
         let parts = [header, glossaryHint, rendered.userContent].compactMap { $0 }

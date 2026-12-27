@@ -31,7 +31,7 @@ public enum GlossaryMatcher {
     public static func hint(for entries: [GlossaryEntry]) -> String? {
         guard !entries.isEmpty else { return nil }
         let lines = entries.map { "- \(trimmed($0.term)) → \(trimmed($0.rendering))" }
-        return (["下列术语按给定译法翻译，不要改用别的说法："] + lines).joined(separator: "\n")
+        return (["术语表强约束（全篇严格沿用以下指定译名）："] + lines).joined(separator: "\n")
     }
 
     private static func contains(_ text: String, term: String) -> Bool {

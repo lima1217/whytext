@@ -1,120 +1,119 @@
-# WhyText Manual Checklist
+# WhyText Manual QA Checklist
 
-Use this checklist before replacing the local app in `/Applications`.
+Run through applicable items before installing a local build into `/Applications`.
 
-## Build
+## Build & Automated Checks
 
-- Run `swift build --cache-path /tmp/swiftpm-cache`.
-- Run `swift run WhyTextCoreSmokeTests --cache-path /tmp/swiftpm-cache`.
-- Run `./scripts/build-app.sh` when a packaged app is needed.
+- Run `./scripts/check.sh` (SwiftPM build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `ux-audit.py`, shell lint).
+- Run `./scripts/build-app.sh` when verifying a signed `.app` bundle.
 
 ## Settings Window
 
-- Open Settings: WhyText appears in the Dock and ⌘Tab. Click another app so it covers Settings, then click the Dock icon or ⌘Tab back: Settings returns on the same page. Close Settings: the Dock icon goes away.
-- Open `WhyText -> 设置`. The window opens at about 820×600, can't shrink below 760×520, and has a transparent title bar.
-- The sidebar lists 通用, 翻译, 服务商, 阅读记忆, 权限. Icons are bare glyphs in the secondary text color on a flat warm sidebar (no translucency); the selected row is the accent color with a white icon and title. Selecting a row switches the pane, and panes without alerts show quiet cues (current provider name, memory count).
-- Sidebar dots are one color (the accent): 通用 when a shortcut is missing, unavailable, may conflict, or an update is available; 翻译 when a template is missing `{{text}}`; 服务商 when the current provider has no API key; 权限 without Accessibility. VoiceOver reads 需要处理 on those rows.
-- First launch with no API key or no Accessibility: Settings opens by itself on 通用. The 开始使用 group lists 权限 and 服务商 (plus shortcut status when needed); each row jumps to its page. Once all three are ready, it collapses to a single-line reminder naming the active shortcut.
-- Change the macOS language to Japanese and delete the settings (`defaults delete <bundle id>`): on first launch 母语 is 日本語 and 第二语言 is English.
+- Open Settings: activation policy promotes WhyText into the Dock and ⌘Tab switcher. Focus another app to occlude Settings, then click the Dock icon or ⌘Tab back: Settings resurfaces on the same pane. Close Settings: the Dock icon disappears.
+- Open `WhyText -> 设置`: initial frame is ~820×600, minimum content size is 760×520, with a transparent unified titlebar (`titlebarAppearsTransparent`).
+- Sidebar lists 通用, 翻译, 服务商, 阅读记忆, 权限. Icons render as monochrome glyphs in `textSecondary` on an opaque warm-neutral `sidebarBackground` (no `NSVisualEffectView` vibrancy); the selected row uses the accent fill with white glyph and label. Panes without alerts display quiet state summaries (active provider name, memory entry count).
+- Sidebar alert dots use the single accent color: 通用 when a shortcut is unset, unavailable, or colliding, or when a release update is available; 翻译 when a prompt template omits `{{text}}`; 服务商 when the active provider has no Keychain API key; 权限 when Accessibility TCC permission is absent. VoiceOver announces 需要处理 on alerted rows.
+- First launch with no API key or no Accessibility grant: Settings opens automatically on 通用. The 开始使用 group lists 权限 and 服务商 (plus shortcut status when needed), each deep-linking to its pane. Once all prerequisites are satisfied, it collapses to a single-line reminder naming the active global shortcut.
+- Switch macOS preferred language to Japanese and clear preferences (`defaults delete <bundle id>`): on cold start, 母语 defaults to 日本語 and 第二语言 defaults to English.
 
 ### 通用（触发方式与更新）
 
-- Record a shortcut (the recorder highlights while recording), clear it, then record it again.
-- Toggle 选中文本后显示操作气泡 and confirm it persists after reopening settings.
-- Set a shortcut to ⌘Space: a yellow note says macOS uses it. Set 截图翻译 to the same combination as the main shortcut: a red note says they're the same, and the menu bar shows 快捷键有冲突, which opens Settings on 通用.
-- In 界面语言, switch through 繁體中文 / English / 日本語 / 한국어 with Settings open: every pane, the sidebar, the window title, the menu bar menu, and the panel follow immediately. 跟随系统 matches the macOS language (English if unsupported).
-- In the packaged app, toggle 登录时自动启动 and confirm WhyText appears in System Settings → General → Login Items.
-- In 更新, click 检查更新 and confirm it reports 已是最新版本 (or the newer version with 安装更新 / 前往下载 when one exists).
+- Record a global shortcut (recorder shows active focus ring while capturing), clear it, and record it again.
+- Toggle 选中文本后显示操作气泡 and verify persistence across relaunch.
+- Assign ⌘Space: an amber advisory notes macOS system shortcut contention. Assign 截图翻译 to the same chord as the primary shortcut: a red collision error appears, and the status-bar menu displays 快捷键有冲突 (clicking opens Settings on 通用).
+- Under 界面语言, cycle through 繁體中文 / English / 日本語 / 한국어 with Settings open: every pane, sidebar row, window title, status-bar menu, and floating panel re-renders live. 跟随系统 resolves to the macOS preferred locale (falling back to English when unsupported).
+- In the signed `.app` bundle, toggle 登录时自动启动 (`SMAppService`) and verify WhyText appears under System Settings → General → Login Items.
+- Under 更新, click 检查更新 and verify it reports 已是最新版本 (or shows the target release with 安装更新 / 前往下载 when an update exists).
 
-### 翻译（方向、字号与高阶披露）
+### 翻译（方向、字号与渐进披露）
 
-- Change 母语 / 第二语言 and confirm the panel's translation direction follows.
-- Change 文字大小 and confirm both the inline preview sample and the result panel text resize.
-- Expand 提示词 (collapsed by default with a 默认 / 已自定义 summary): switch between 翻译提示词 and 解释提示词, edit both, then use 恢复默认… (it asks first). Remove `{{text}}` from a template: it shows 缺少 `{{text}}`, 插入 `{{text}}` appears, the sidebar dot shows on 翻译, and reopening 翻译 auto-expands 提示词 on the affected template.
-- Expand 长文本与传输 (collapsed by default with a streaming/limit summary): confirm toggling 流式输出译文, 超长文本自动分段翻译, and 单次字符上限 updates the summary and persists.
+- Change 母语 / 第二语言 and verify automatic translation-direction routing in the panel follows.
+- Adjust 文字大小 and verify both the inline typography sample and `MarkdownRenderer` result text resize proportionally.
+- Expand 提示词 (collapsed `DisclosureGroup` by default with 默认 / 已自定义 summary): switch between 翻译提示词 and 解释提示词, edit both, and run 恢复默认… (requires modal confirmation). Delete `{{text}}` from a template: inline validation shows 缺少 `{{text}}`, 插入 `{{text}}` appears, the sidebar alert dot lights on 翻译, and reopening 翻译 auto-expands 提示词 on the invalid template.
+- Expand 长文本与传输 (collapsed by default with streaming/limit summary): toggling 流式输出译文, 超长文本自动分段翻译, and 单次字符上限 updates the collapsed header summary and persists.
 
 ### 服务商
 
-- Add a provider from a template with the button next to the picker (templates show their default model/endpoint cue), switch provider, and remove the current one: a dialog asks first and says the API key is deleted too.
-- With an empty key on DeepSeek or OpenAI, 获取 API Key opens the provider's key page. Paste an API key, show/hide it, and confirm it shows 已保存到钥匙串. Clear it.
-- Confirm 翻译温度 defaults to 1.0 on DeepSeek and 0.5 on other providers, adjusts in 0.1 steps from 0.0 to 1.5, shows 恢复默认 when customized, and persists per provider.
-- Confirm 连接参数 (name, Base URL, API format) starts collapsed for known presets with the host summary visible, and auto-expands for custom/empty endpoints or Base URL failures.
-- Run 测试连接: a spinner shows while testing, then each row reports its result along with latency in ms on success.
+- Add a provider from a preset template via the button beside the picker (presets surface default model/host cues), switch active provider, and remove the current one: a destructive confirmation alert warns that the Keychain API key will also be deleted.
+- With an empty key on DeepSeek or OpenAI, 获取 API Key opens the provider's API console URL. Paste an API key, toggle secret visibility, verify 已保存到钥匙串 appears, then clear it.
+- Verify 翻译温度 defaults to 1.0 on DeepSeek and 0.5 on other providers, steps in 0.1 increments across 0.0–1.5, exposes 恢复默认 when customized, and persists per provider profile.
+- Verify 连接参数 (display name, Base URL, wire API format) starts collapsed for known presets with the host summary visible, and auto-expands for custom/empty endpoints or Base URL validation failures.
+- Run 测试连接: a progress spinner appears while probing, then each diagnostic row reports status plus round-trip latency in ms on success.
 
 ### 权限
 
-- Without Accessibility permission the page shows one primary button, 打开系统设置; with it, 已授权 and no button. 屏幕与系统录音 also reports its status with 打开系统设置 when not yet granted. 故障排查 holds 重新打开 WhyText, Bundle ID, path, and 2 秒后读取选中文字, whose report 复制诊断结果 copies.
+- Without Accessibility TCC grant, the page shows one primary action, 打开系统设置; once granted, it shows 已授权 with no redundant button. 屏幕与系统录音 reports its TCC status with 打开系统设置 when ungranted. 故障排查 houses 重新打开 WhyText, Bundle ID, bundle path, and 2 秒后读取选中文字 (with 复制诊断结果 copying the full AX diagnostic report).
 
-## Selection Bubble
+## Selection HUD (Bubble)
 
-- The bubble and the result panel are flat and opaque (warm gray, no translucency): move them over a colorful window and confirm nothing shows through.
-- Select text: the bubble is a rounded rectangle with labeled 翻译 and 解释 actions (gray outline icons) and sizes to the localized labels in every interface language.
-- Confirm the bubble appears near the selection when the app provides selection bounds, and still appears near the mouse as fallback. It auto-dismisses, and hovering pauses dismissal.
-- Click 翻译 and confirm the panel opens in translate mode; click 解释 and confirm explain mode and the explain prompt are used.
-- The panel grows out of the bubble: it starts where the bubble was and glides to its place below the selection while the bubble fades. Nothing pops or jumps.
-- Show the bubble, let it start fading (click elsewhere), and select again right away: the new bubble fades back in and stays.
+- Both the selection HUD and floating panel use opaque warm-neutral surfaces (no `NSVisualEffectView` vibrancy): drag or position them over high-contrast colorful windows and confirm zero bleed-through.
+- Select text: the selection HUD renders as a rounded capsule with labeled 翻译 and 解释 actions (monochrome outline glyphs) sized cleanly for every locale without truncation.
+- Confirm the HUD anchors to the Accessibility selection bounds (`AXBoundsForRangeParameterizedAttribute`) when exposed by the host app, falling back to pointer coordinates otherwise. It auto-dismisses on timeout, and pointer hover pauses the timer.
+- Click 翻译 to open the panel in translate mode; click 解释 to open in explain mode using the explain prompt.
+- Morph transition: the floating `NSPanel` expands smoothly from the HUD's frame into its anchored position below the selection while the HUD cross-fades out—no discrete frame jumps.
+- Trigger the HUD, let fade-out begin (click elsewhere), and immediately select again: the new HUD cancels dismissal, fades back in, and stays visible.
 
-## Result Panel
+## Floating Result Panel (`NSPanel`)
 
-- Select text in a native text editor and trigger the shortcut; repeat in a browser.
-- The title bar shows a segmented 翻译 / 解释 control, the target language as a chip, and loading or failure as badges. Source text, result, loading skeleton, errors, and manual input sit in rounded cards.
-- Translate English text and confirm the chip shows 简体中文; translate Chinese text and confirm English.
-- Pick another language from the target-language chip and confirm it retranslates.
-- Switch 翻译 / 解释 and confirm it reruns on the same selection.
-- Expand 原文 and confirm the panel grows; collapse it again.
-- Ask a follow-up question (Return sends, Esc closes the panel); confirm the answer uses the earlier result as context and copy includes it.
-- Confirm the copy button copies rich text (bold/headings/lists) into Notes/Pages, with plain-text fallback.
-- While a translation is loading or streaming, the copy button stays next to the pin, dimmed and unclickable; it becomes clickable once the result finishes.
-- Click outside the panel and confirm it closes; pin it, click outside, and confirm it stays open.
-- Translate the same text twice; the second time shows 来自最近记录，未重新请求 instantly, and 重新生成 requests again.
-- Translate text longer than 4000 characters and confirm chunks appear in order.
+- Select text in a native AppKit text view (e.g., TextEdit) and trigger the hotkey; repeat in a browser (WebKit/Chromium).
+- Title bar displays the 翻译 / 解释 segmented control, target-language chip, and loading/error status badges. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
+- Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
+- Override target language from the chip and confirm immediate re-request.
+- Toggle 翻译 / 解释 and confirm rerun against the same selection.
+- Expand 原文 and confirm the panel grows smoothly; collapse it back.
+- Submit a multi-turn follow-up question (`Return` sends, `Esc` dismisses); confirm the answer retains prior turns as conversation context and Copy includes follow-up output.
+- Verify the Copy button writes rich text (RTF/HTML preserving bold, headings, lists) into Notes/Pages with a plain-text pasteboard fallback.
+- During loading or SSE streaming, the Copy button stays adjacent to Pin in a disabled, dimmed state and re-enables once generation completes.
+- Click outside the panel to dismiss; enable Pin, click outside, and verify the panel stays open.
+- Translate identical text twice: the second run resolves from `HistoryStore` cache immediately with 来自最近记录，未重新请求, and 重新生成 bypasses cache.
+- Translate input exceeding 4,000 grapheme clusters and confirm concurrent chunks stream in deterministic document order.
 
-### Placement, focus, and motion
+### Placement, non-activating focus, and motion
 
-- Select a word mid-paragraph and press the shortcut with the mouse elsewhere on screen: the panel opens just below the selected line, left-aligned with the selection, regardless of where the mouse is. As the answer streams in, it grows downward and never covers the selected line.
-- Select a word near the bottom of the screen: the panel opens above the line and grows upward.
-- After the panel opens, the source app keeps its focus: its window still looks active and the selection stays highlighted. Press Esc, then type: the text goes into the document without clicking it first. Clicking into the follow-up field still lets you type (including with a Chinese/Japanese input method).
-- Watch a long streaming answer: the bottom edge glides as it grows instead of jumping in steps, and text doesn't rewrap while the panel appears or closes. Record at 60fps and step through if unsure.
-- Drag the panel somewhere else while an answer is still streaming: it stays where you put it and keeps growing from there.
-- Press Esc and the shortcut again immediately (within a fraction of a second): the new panel opens and stays open.
-- With Reduce Motion on (System Settings → Accessibility → Display), the panel and bubble only fade, and resizes are instant.
+- Select a word mid-paragraph with the cursor elsewhere on screen and press the hotkey: the panel anchors directly below the selection's bounding box, left-aligned with the selection (independent of pointer location), and expands downward without occluding the selected line.
+- Select a word near the lower display edge: `ScreenClamp` flips placement above the selection line and grows upward.
+- Non-activating focus: after opening, the host application retains key-window focus and active text highlight. Press `Esc` and type immediately—keystrokes go straight into the host document without refocusing. Clicking the follow-up text field activates key input on demand, including CJK IME composition.
+- During long SSE streaming responses, the bottom edge tracks smoothly via incremental height expansion without discrete jumps or horizontal text reflow during appear/dismiss (verify at 60 fps if uncertain).
+- Drag the panel mid-stream: user-repositioned origin is preserved while subsequent streaming growth continues from the new anchor.
+- Press `Esc` and immediately re-trigger the hotkey: the new panel cancels the prior close animation and stays open.
+- With Reduce Motion enabled (System Settings → Accessibility → Display), the panel and HUD degrade to opacity fades with instant frame resizing.
 
 ## Other Entry Points
 
-- With nothing selected, press the shortcut (or choose 输入文字翻译 in the menu bar): the panel shows a text box with the cursor in it. Type, ⌘↩ translates, 解释 explains, Esc closes.
-- Without Accessibility permission, the text box shows the 未授权 hint and 打开系统设置 opens System Settings.
-- Use 截图翻译 from the menu bar (and the shortcut, if set): the first time, the Screen Recording prompt appears and the panel offers 打开系统设置. After granting and relaunching, drag a region with text and confirm it's recognized and translated; Esc cancels without opening the panel.
-- Open 最近 in the menu bar (entries preview `source → result`), pick an entry, and confirm the panel shows it and accepts a follow-up. Clear it and confirm the menu disappears.
-- In the menu bar, toggle 显示操作气泡 and 翻译推理模式 (confirm translations use reasoning mode and bypass standard-mode cached history), confirm the top-level row shows `服务商：<name>` without the model, and open the 服务商 submenu to verify each provider's model name, quick provider switching, and 管理服务商. Also confirm no Accessibility status row appears once Accessibility is granted.
-- Turn off 保存最近的翻译和解释 in 阅读记忆: existing records stay (已保存 N 条 and 清除记录 remain), and repeated text is requested again.
+- With an empty selection, press the hotkey (or choose 输入文字翻译 in the status-bar menu): the panel focuses an empty input editor. Type text, `⌘↩` translates, 解释 explains, `Esc` dismisses.
+- Without Accessibility permission, the input view surfaces the 未授权 advisory and 打开系统设置 deep-links to System Settings.
+- Trigger 截图翻译 from the status-bar menu (or dedicated hotkey): on first use without Screen Recording TCC grant, the panel offers 打开系统设置. Once granted and relaunched, drag a screen region to run on-device Vision OCR and translate; `Esc` cancels without opening the panel.
+- Open 最近 in the status-bar menu (entries preview `source → result`), reopen an entry, and confirm follow-up works. Clear history and confirm the submenu disappears.
+- In the status-bar menu, toggle 显示操作气泡 and 翻译推理模式 (verify reasoning mode bypasses standard-mode cache keys), confirm the top-level row reads `服务商：<name>` without model noise, and open the 服务商 submenu to verify model names, quick switching, and 管理服务商. Confirm the Accessibility warning row disappears once granted.
+- Disable 保存最近的翻译和解释 under 阅读记忆: existing cache entries remain (已保存 N 条 and 清除记录 stay visible), and repeated lookups bypass cache.
 
-## Reading Memory
+## Reading Memory & Termbase
 
-- Select a word in TextEdit and translate it; in Safari, select a word and translate it. Open 设置 → 阅读记忆 and confirm the count went up by 2.
-- 导出到文件夹…: pick a folder, confirm Finder opens WhyText 阅读记忆 with README.md, 词条/ and 日志/. The Safari term file shows the page title and address; the TextEdit one shows the window title.
-- Look up the same word again from a new panel: the panel shows 第 2 次查这个词. Switching 翻译/解释 in the same panel does not raise the number.
-- Export again into the same parent: the folder is replaced. Create an unrelated folder named WhyText 阅读记忆 elsewhere and export there: the export is refused and the folder is untouched.
-- Turn off 记录查过的词和段落, translate something, and confirm the count doesn't change. 清除阅读记忆… asks first (the title includes the count), then the count drops to 0.
-- Typed text (输入文字翻译) and 截图翻译 are recorded with only the app name.
-- Sentence capture: select one word mid-sentence and export. In TextEdit and Notes the term file quotes the full sentence with the word in bold; in a PDF in Preview the quoted sentence spans the wrapped lines. Note the result for Safari, Chrome, and one Electron app (VS Code or Slack).
-- Glossary: translate a single word (e.g. moat). A star appears next to the pin; it doesn't appear for explanations, long passages, or while loading. Star it and confirm 设置 → 阅读记忆 → 术语表 lists it with the result's first line as the rendering.
-- Translate a sentence containing that word: the translation uses the glossary rendering. Change the rendering in Settings and translate the same sentence again: it is requested again (no 来自最近记录) and uses the new rendering. Unstar it and translate again: requested again.
-- With several glossary entries: 导出 / 清除 sit above the glossary; the list is alphabetical (case-insensitive, numbers in natural order); typing in the search field filters by term or rendering, and a search with no hits says 没有匹配的术语。
-- Export with a glossary entry: 术语表.md lists it, and the term's file says in_glossary: true. 清除阅读记忆… also empties the glossary.
-- 权限 → 故障排查 → 2 秒后读取选中文字 on a word in TextEdit shows sentenceCaptured: true and a sentencePreview; on a whole selected sentence it shows false.
+- Translate a word in TextEdit and another in Safari; open 设置 → 阅读记忆 and confirm the lookup count increments by 2.
+- Run 导出到文件夹…: choose a parent directory, confirm Finder reveals `WhyText 阅读记忆` containing `README.md`, `词条/`, and `日志/`. Safari entries record page title and URL; TextEdit entries record window title.
+- Look up the same term in a fresh panel session: notice bar shows 第 2 次查这个词. Switching 翻译/解释 within the same session does not double-count.
+- Re-export into the same parent directory: atomic replace succeeds via the `.whytext-export` sentinel. Create an unrelated folder named `WhyText 阅读记忆` elsewhere and attempt export: refused without modifying user files.
+- Disable 记录查过的词和段落, run a lookup, and confirm the count stays constant. 清除阅读记忆… requires modal confirmation (title includes entry count) and resets the count to 0.
+- Manual input (输入文字翻译) and 截图翻译 record only `appName` as provenance.
+- Host-sentence capture: select a word mid-sentence and export. In TextEdit and Notes, the term file quotes the host sentence with the target term bolded; in Preview PDFs, line-wrapped sentences join cleanly across hard line breaks. Record capture status for Safari, Chrome, and one Electron app (VS Code or Slack).
+- Glossary (termbase): translate a single short term (e.g., `moat`). A star toggle appears beside Pin (hidden for explain mode, long passages, and in-flight requests). Star it and confirm 设置 → 阅读记忆 → 术语表 lists it with the first output line as the locked rendering.
+- Translate a sentence containing that term: output honors the locked glossary rendering. Edit the rendering in Settings and re-translate the same sentence: cache key invalidates (no 来自最近记录) and output adopts the new rendering. Unstar and re-translate: cache invalidates again.
+- With multiple glossary entries: 导出 / 清除 sit above the termbase list; entries sort naturally (case-insensitive, numeric order); search filters by source term or rendering, showing 没有匹配的术语 on zero matches.
+- Export with a glossary entry: `术语表.md` includes it and the term file frontmatter sets `in_glossary: true`. 清除阅读记忆… empties both lookup logs and the termbase.
+- 权限 → 故障排查 → 2 秒后读取选中文字 on a word in TextEdit reports `sentenceCaptured: true` with `sentencePreview`; on an entire selected sentence it reports `false`.
 
-## Updates
+## In-App Updates
 
-- One-click update (needs an older installed version and a newer release): 安装更新 x.x.x in the menu bar (or 安装更新 in 更新) shows download progress, then WhyText quits and reopens as the new version from the same location. A copy run from a read-only folder or Downloads (translocated) offers the download page instead.
+- In-place update (requires an older signed build and a newer GitHub release): 安装更新 x.x.x in the status-bar menu (or 安装更新 under 更新) shows download progress, verifies matching code-signing identity, quits, and relaunches the new version in place. Running from a read-only volume or Gatekeeper App Translocation (`Downloads`) falls back to opening the release download page.
 
-## Failure Cases
+## Failure Modes
 
-- Remove API Key and trigger translation. The panel should show a clear API Key error with 打开设置, which opens Settings on 服务商. The menu bar shows 需要 API Key instead of the provider name.
-- Use an invalid model and run 服务商 → 测试连接. The 模型 row should show unavailable with a useful message.
-- Revoke Accessibility permission and trigger translation. The app should show the no-permission or no-selection path without crashing.
+- Clear the API Key and trigger translation: the panel displays a structured API-key error with 打开设置 (deep-linking to 服务商), and the status-bar menu shows 需要 API Key in place of the provider name.
+- Configure an invalid model identifier and run 服务商 → 测试连接: the 模型 diagnostic row reports unavailable with the provider's error detail.
+- Revoke Accessibility TCC permission and trigger translation: app routes cleanly to the no-permission or manual-input fallback without crashing.
 
-## Packaging
+## Packaging & Code Signing
 
 - Build with `./scripts/build-app.sh`.
 - Verify `codesign --verify --deep --strict --verbose=2 dist/WhyText.app`.
-- Replace `/Applications/WhyText.app` only after the checks above pass.
+- Install into `/Applications/WhyText.app` only after all checks above pass.

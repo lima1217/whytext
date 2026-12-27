@@ -4,6 +4,37 @@ import WhyTextCore
 
 final class SettingsStore: ObservableObject {
     static let defaultTranslatePromptTemplate = """
+        将 `<source_text>` 中的英文译为克制、平实、符合现代汉语书面语规范的简体中文译文。
+
+        ## 规则
+
+        - **语义保真与语域对等**：忠实传达原文的命题内容、情态强度与褒贬色彩，保持语域一致，不拔高语气，不堆砌四字成语；省略与跨句回指（`it/they/that` 等）仅在直译生歧义时按语境显化。
+        - **术语规范与一致性**：通用词归化为中文，高频专业术语按学科惯用译名处理或保留通行原文；全篇核心术语锁定单一译名。
+        - **汉语意合重构**：厘清修饰辖域，将英文多重后置定语拆解为汉语流水短句；将被动语态、名词化与轻动词（进行/提供/允许/使之）改写为主动动词短语；善用汉语零形回指（承前省去冗余主语与代词）并省去欧化量词「一个」；按意合逻辑顺接隐含因果与转承，保留原文语域、反讽口吻与短句节奏。
+        - **肯定式陈述**：转折与对比优先正面直陈或分句并列，禁用「并非……而是」「不仅……更」及句尾「，而不是……」等否定对照套式；仅在原文明确表达动作替换或取舍（如 `Instead of X, Y`）时自然衔接。
+        - **中文出版标点与数位换算**：按现代汉语出版标点规范处理，原文破折号（em dash）与插入语改用逗号、冒号、括号或分句，全篇禁用破折号（`——`）；单句至多一个冒号，并列连词前不用顿号；大数按四位分级制（万、亿、万亿）换算并核对数量级。
+
+        ## 译风示范
+
+        原文：
+        Instead of patching the legacy build script, we scrapped it. The old setup was slower than needed—annoying enough to drag out every release. We no longer have a neat plugin layer, and you can’t keep a tool that’s completely generic and also finishes in under a second. We used wrappers to tame complex configs, but if a generator can maintain them, the tradeoff pays off.
+
+        译文：
+        我们没再给旧构建脚本打补丁，而是直接把它砍掉了。原先那套方案慢得没必要，每次发布都被它拖长，实在让人烦心。精巧的插件层确实没了，毕竟一个工具不可能既做到完全通用，又在一秒内跑完。过去我们靠封装层来驯服复杂配置，但只要生成器能把它们维护好，这个取舍就值了。
+
+        ## 输出
+
+        完整译出标题与正文，保留段落划分、行内代码与 Markdown 链接。仅输出最终译文，不附前后说明；仅在原文含文化负载词、典故或关键术语时，于文末附简短「译者注」。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
+
+    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    static let legacyTranslatePromptTemplates = [
+        // Earlier default before adopting contrastive-linguistics / editorial domain terminology.
+        """
         将 `<source_text>` 中的英文译为克制、平实、符合现代简体中文习惯的译文。
 
         ## 规则
@@ -29,10 +60,7 @@ final class SettingsStore: ObservableObject {
         <source_text>
         {{text}}
         </source_text>
-        """
-
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
-    static let legacyTranslatePromptTemplates = [
+        """,
         // Earlier editorial default with verbose rules, heavier idiom phrasing in exemplar, and no weak-verb/pronoun pruning.
         """
         你是一位中英双语编辑，请将 `<source_text>` 中的英文内容译为地道、自然、富有汉语节奏感的简体中文。
@@ -144,19 +172,22 @@ final class SettingsStore: ObservableObject {
         // Before automatic direction: always English → Simplified Chinese.
         "把下面的英文翻译成简体中文。只输出译文。\n\n{{text}}",
     ]
-    static let defaultExplainPromptTemplate = """
-        读者在阅读中卡在 <text> 这一处。像朋友在旁边聊明白那样，无论原文是什么语言，都直接用{{target}}讲清内容本身的意思（不逐句翻译，不拆语法）。
+    /// Previous web-search sentence kept verbatim so saved legacy explain defaults still match on upgrade.
+    private static let legacyWebSearchInstruction = "拿不准的专名、术语或背景，先搜索，拿到更精确的上下文再解释；搜完仍存疑的，照旧标成不确定。"
 
-        有 <context> 时据此锁定当前语境，按 <text> 的粒度来解释：
-        - 词、短语、专名或缩写：只讲它在当前语境下指什么，以及在句中起什么作用。
-        - 句子或段落：先用一句大白话点出大意，再把影响读懂的卡点逐一讲通（涉及的人、事、概念指什么，隐含了什么前提，前后逻辑如何衔接）。
+    static let defaultExplainPromptTemplate = """
+        读者在阅读中遇到理解障碍，选中了 `<text>`。无论原文为何语种，直接以{{target}}作语境释义（聚焦命题内容与语用意义，而非逐句翻译或词法句法分析）。
+
+        有 `<context>` 时据此锁定语境，按 `<text>` 的语言粒度分类释义：
+        - **词项、短语、专名或缩略语**：结合 `<context>` 完成词义消歧，说明其当前语境所指及在句中的话语功能。
+        - **句子或段落**：首句用平实语言点出核心命题，随后依次疏通理解卡点——所指对象（人物、事件、概念）、隐含预设与上下文逻辑衔接。
 
         \(UnifiedTranslationRequest.webSearchInstruction)
 
         表达与边界：
-        - 扫清卡点为止：背景只补读懂所需的那一点，难懂的概念可用日常比方带过。
-        - 忠于依据：只讲原文、语境与确知事实能支撑的内容，存疑处直说存疑。
-        - 输出形式：只用平实的纯自然段（无标题、列表或加粗）；第一句直接落到意思上，讲到读者能接回原文继续读下去即止。
+        - **最小充分背景**：仅补充读懂当前片段所必需的背景信息；抽象概念可借日常类比点明，避免百科式展开。
+        - **认识论边界**：严格立足原文、`<context>` 与确证事实，不作无据外推；存疑之处直接标明不确定。
+        - **读者导向与体裁**：输出面向普通读者的平实日常{{target}}，写成纯自然段（无标题、列表或加粗）；首句直入意思，疏通即止，便于读者接回原文继续阅读。
 
         <text>
         {{text}}
@@ -166,6 +197,25 @@ final class SettingsStore: ObservableObject {
     /// Earlier explain defaults. Saved copies upgrade to the current default once,
     /// while customized prompts stay put.
     static let legacyExplainPromptTemplates = [
+        // Earlier default with colloquial buddy-persona framing before adopting pragmatics/explication terminology.
+        """
+        读者在阅读中卡在 <text> 这一处。像朋友在旁边聊明白那样，无论原文是什么语言，都直接用{{target}}讲清内容本身的意思（不逐句翻译，不拆语法）。
+
+        有 <context> 时据此锁定当前语境，按 <text> 的粒度来解释：
+        - 词、短语、专名或缩写：只讲它在当前语境下指什么，以及在句中起什么作用。
+        - 句子或段落：先用一句大白话点出大意，再把影响读懂的卡点逐一讲通（涉及的人、事、概念指什么，隐含了什么前提，前后逻辑如何衔接）。
+
+        \(legacyWebSearchInstruction)
+
+        表达与边界：
+        - 扫清卡点为止：背景只补读懂所需的那一点，难懂的概念可用日常比方带过。
+        - 忠于依据：只讲原文、语境与确知事实能支撑的内容，存疑处直说存疑。
+        - 输出形式：只用平实的纯自然段（无标题、列表或加粗）；第一句直接落到意思上，讲到读者能接回原文继续读下去即止。
+
+        <text>
+        {{text}}
+        </text>
+        """,
         // Heavy on prohibitions, buried branches in one paragraph, and scoped <context> only to words.
         """
         我在读东西，读到 <text> 里这部分没看懂。像朋友聊天那样，用{{target}}跟我讲讲它在这里是什么意思。
@@ -176,7 +226,7 @@ final class SettingsStore: ObservableObject {
 
         讲的是意思，不是语言：别分析语法，别谈怎么翻译；原文是外文，就直接用{{target}}讲意思。背景只补读懂所需的那一点，难懂的地方可以打个日常的比方。拿不准的就直说拿不准，别编。
 
-        \(UnifiedTranslationRequest.webSearchInstruction)
+        \(legacyWebSearchInstruction)
 
         讲清楚就停：不要开场白，不要总结，也不用问我还有没有问题，想追问我会自己问。
 
@@ -196,7 +246,7 @@ final class SettingsStore: ObservableObject {
 
         背景只补读懂所需的那一点。难懂的概念可以用一个日常比喻帮助理解。原文和你都拿不准的地方，标成不确定，不编。
 
-        \(UnifiedTranslationRequest.webSearchInstruction)
+        \(legacyWebSearchInstruction)
 
         白话、短句；讲清楚就停，不写开场白、总结或延伸议论。
 
@@ -220,7 +270,7 @@ final class SettingsStore: ObservableObject {
         3. 到此为止。
            完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
 
-        \(UnifiedTranslationRequest.webSearchInstruction)
+        \(legacyWebSearchInstruction)
 
         用{{target}}写；短句；能短则短。
 
@@ -243,7 +293,7 @@ final class SettingsStore: ObservableObject {
         3. 到此为止。
            完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
 
-        \(UnifiedTranslationRequest.webSearchInstruction)
+        \(legacyWebSearchInstruction)
 
         简体中文；短句；能短则短。
 

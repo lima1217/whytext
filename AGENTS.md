@@ -1,33 +1,33 @@
 # WhyText
 
-macOS menu bar app (SwiftUI + AppKit, SwiftPM). `Sources/WhyTextCore` holds pure logic and interface strings; `Sources/WhyText` holds the app and UI.
+macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`, SwiftPM). `Sources/WhyTextCore` holds pure domain logic and localization tables; `Sources/WhyText` holds the macOS host target and UI.
 
 ## Checks & git
 
-- `./scripts/check.sh` — single source of truth for local checks (build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
-- Optional fast pre-commit guardrail: `git config core.hooksPath .githooks`.
+- `./scripts/check.sh` — single source of truth for local verification (SwiftPM build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
+- Optional pre-commit hook: `git config core.hooksPath .githooks`.
 - **After code changes**: once `./scripts/check.sh` passes, proactively commit and push.
 
-## Where things live
+## Architecture map
 
 - **Translation pipeline**: `Sources/WhyText/AppModel.swift` → `Services/TranslationSession.swift` → `Services/PromptRunner.swift` → `Services/LLMClient.swift`.
-- **Floating panel & bubble**: `UI/FloatingPanelView.swift`, `Services/FloatingPanelController.swift`, `Services/SelectionBubbleController.swift`.
-- **Settings**: `UI/SettingsDesignSystem.swift` (`SettingsPane`), `UI/SettingsView.swift`, and `UI/*SettingsView.swift` (auto-discovered by `scripts/ux-audit.py`; pane changes also touch `docs/manual-checklist.md`).
+- **Non-activating `NSPanel` & selection HUD**: `UI/FloatingPanelView.swift`, `Services/FloatingPanelController.swift`, `Services/SelectionBubbleController.swift`.
+- **Settings**: `UI/SettingsDesignSystem.swift` (`SettingsPane`), `UI/SettingsView.swift`, and `UI/*SettingsView.swift` (auto-discovered by `scripts/ux-audit.py`; pane changes also update `docs/manual-checklist.md`).
 
-## Interface work
+## Interface & localization
 
-- **Before changing UI or copy**, read `docs/design/guidelines.md`: one accent, warm grays, flat surfaces, type scale, one verb per action, number formatting, when to confirm.
-- **Strings**: the key is the Simplified Chinese text itself (`L10n.t("…")`); add the same key to all four tables in `Sources/WhyTextCore/Localization/`.
-- **Seeing the UI**: snapshot mode renders settings pages, panel states, and the bubble with throwaway settings, then quits.
-  `WHYTEXT_SNAPSHOT_DIR=/tmp/shots .build/debug/WhyText` — filters, `WHYTEXT_SNAPSHOT_READY=1`, `WHYTEXT_SNAPSHOT_SETTLE_MS`, and pseudo-language live in the header of `Sources/WhyText/Utils/UISnapshotHarness.swift`.
-- **Before/after for the user**: `scripts/snapshot-at.sh <git-ref> <dir>` captures any commit; compare with `uv run scripts/compare-report.py spec.json out.pdf`.
-- **Menu bar icon**: `scripts/menubar-icon-preview.sh out.png [git-ref]` previews it beside system icons.
+- **Before changing UI or microcopy**, read `docs/design/guidelines.md`: single-accent palette, warm-neutral opaque surfaces (no `NSVisualEffectView` vibrancy), type scale, controlled UI vocabulary, Foundation formatters, and destructive-action confirmation criteria.
+- **Localization (`L10n`)**: `zh-Hans` source-string-keyed lookup (`L10n.t("…")`, `L10n.f("…", …)`); add matching entries across all four sibling locale tables (`zh-Hant`, `en`, `ja`, `ko`) in `Sources/WhyTextCore/Localization/`.
+- **Visual regression snapshots**: headless snapshot harness renders settings panes, panel states, and selection HUD against an ephemeral `UserDefaults` suite, then exits:
+  `WHYTEXT_SNAPSHOT_DIR=/tmp/shots .build/debug/WhyText` — filter flags, readiness handshake (`WHYTEXT_SNAPSHOT_READY=1`), settle delay (`WHYTEXT_SNAPSHOT_SETTLE_MS`), and pseudolocalization live in the header of `Sources/WhyText/Utils/UISnapshotHarness.swift`.
+- **Commit-to-commit visual diff**: `scripts/snapshot-at.sh <git-ref> <dir>` captures a baseline revision; assemble a side-by-side comparison PDF with `uv run scripts/compare-report.py spec.json out.pdf`.
+- **Status-item template icon (`NSStatusItem`)**: `scripts/menubar-icon-preview.sh out.png [git-ref]` composites it beside macOS system status items.
 
 ## Reviewing
 
-- **Review stage only**: apply `CODING_STANDARDS.md` to the diff.
+- **Review stage only**: apply the semantic review rubric in `CODING_STANDARDS.md` to the diff.
 
 ## Releasing
 
-- Local build & replace `/Applications/WhyText.app`: `scripts/build-app.sh --install` (keeps the stable `WhyText Local Code Signing` identity so TCC grants survive).
-- GitHub release: `scripts/release.sh <version> <build> <changes.md>` — runs local checks, bumps VERSION, builds, verifies the zip against the previous release, publishes. Try `--dry-run` first.
+- Local build & install to `/Applications/WhyText.app`: `scripts/build-app.sh --install` (preserves the stable `WhyText Local Code Signing` designated requirement so Accessibility / Screen Recording TCC grants survive rebuilds).
+- GitHub release: `scripts/release.sh <version> <build> <changes.md>` — runs local checks, bumps `VERSION`, builds and signs the bundle, diffs the archive against the previous release, and publishes. Run with `--dry-run` first.

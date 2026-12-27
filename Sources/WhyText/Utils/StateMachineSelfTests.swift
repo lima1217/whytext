@@ -339,12 +339,12 @@ public enum StateMachineSelfTests {
             promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
             stream: false,
             includeStructureHint: true,
-            glossaryHint: "下列术语按给定译法翻译，不要改用别的说法：\n- dopamine → 多巴胺"
+            glossaryHint: "术语表强约束（全篇严格沿用以下指定译名）：\n- dopamine → 多巴胺"
         )
         let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
         expect(renderedSingle.instructions?.hasPrefix("将 `<source_text>` 中的英文译为") == true, "translate instructions must start with static system prompt")
-        expect(renderedSingle.instructions?.contains("忠实克制") == true, "translate instructions belong in system/instructions")
-        expect(renderedSingle.instructions?.contains("只输出最终译文，不附前后说明") == true, "translate output rules belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("语义保真与语域对等") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("仅输出最终译文，不附前后说明") == true, "translate output rules belong in system/instructions")
         expect(renderedSingle.instructions?.contains("dopamine → 多巴胺") == true, "glossary hint belongs in system/instructions")
         expect(renderedSingle.instructions?.contains("保持原文段落结构") == false, "single-paragraph input must not include multi-paragraph hint")
         expect(renderedSingle.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "user message should only contain wrapped source text")
@@ -477,7 +477,7 @@ public enum StateMachineSelfTests {
                 expect(messages[0]["role"] as? String == "system", "DeepSeek first message must be system")
                 let systemContent = messages[0]["content"] as? String
                 expect(systemContent?.hasPrefix("将 `<source_text>` 中的英文译为") == true, "DeepSeek system message must start with static rules prefix for context caching")
-                expect(systemContent?.contains("忠实克制") == true, "DeepSeek system message must carry new translation rules")
+                expect(systemContent?.contains("语义保真与语域对等") == true, "DeepSeek system message must carry new translation rules")
                 expect(messages[1]["role"] as? String == "user", "DeepSeek second message must be user")
                 expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "DeepSeek user message must carry only wrapped source text")
             } else {
@@ -539,7 +539,7 @@ public enum StateMachineSelfTests {
         expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")
         expect(recorded[2]["tools"] != nil, "translate fallback must not strip explain web_search tool")
 
-        // 6. Follow-up transcript must not replay rigid translation instructions ("只输出最终译文，不附前后说明").
+        // 6. Follow-up transcript must not replay rigid translation instructions ("仅输出最终译文，不附前后说明").
         let runner = PromptRunner(llmClient: chatClient)
         let transcript = runner.transcriptPrompt(
             template: SettingsStore.defaultTranslatePromptTemplate,
@@ -549,11 +549,11 @@ public enum StateMachineSelfTests {
             glossaryHint: nil,
             contextHint: nil
         )
-        expect(!transcript.contains("只输出最终译文，不附前后说明"), "follow-up transcript must not replay rigid output-only rules")
+        expect(!transcript.contains("仅输出最终译文，不附前后说明"), "follow-up transcript must not replay rigid output-only rules")
         expect(!transcript.contains("将 `<source_text>` 中的英文译为"), "follow-up transcript must not replay system instructions")
         expect(transcript.contains(singleSentence), "follow-up transcript must preserve source text")
 
-        // 7. Default translate prompt migration: legacy defaults auto-upgrade, custom prompts stay put.
+        // 7. Default prompt migration: legacy translate & explain defaults auto-upgrade, custom prompts stay put.
         let suiteName = "WhyText.SelfTests.PromptMigration.\(UUID().uuidString)"
         guard let migrationDefaults = UserDefaults(suiteName: suiteName) else {
             fail("could not create isolated UserDefaults suite for prompt migration test")
@@ -565,11 +565,16 @@ public enum StateMachineSelfTests {
         do {
             let legacyStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
             legacyStore.translatePromptTemplate = SettingsStore.legacyTranslatePromptTemplates[0]
+            legacyStore.explainPromptTemplate = SettingsStore.legacyExplainPromptTemplates[0]
         }
         let upgradedStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
         expect(
             upgradedStore.translatePromptTemplate == SettingsStore.defaultTranslatePromptTemplate,
             "previous default translate template must auto-upgrade to new default"
+        )
+        expect(
+            upgradedStore.explainPromptTemplate == SettingsStore.defaultExplainPromptTemplate,
+            "previous default explain template must auto-upgrade to new default"
         )
 
         let customTemplate = "自定义翻译指令：\n\n<source_text>\n{{text}}\n</source_text>"
@@ -893,11 +898,11 @@ public enum StateMachineSelfTests {
             includeStructureHint: true
         ).renderedMessages(supportsWebSearch: false)
         expect(
-            linkedMultiPara.instructions?.contains("段落之间空一行") == true,
+            linkedMultiPara.instructions?.contains("段间以空行分隔") == true,
             "multi-paragraph request must include blank-line structure hint"
         )
         expect(
-            linkedMultiPara.instructions?.contains("保留为有效 Markdown 链接") == true,
+            linkedMultiPara.instructions?.contains("保留原文中的 Markdown 行内链接") == true,
             "linked request must include link-preservation hint"
         )
 
@@ -912,7 +917,7 @@ public enum StateMachineSelfTests {
             includeStructureHint: true
         ).renderedMessages(supportsWebSearch: false)
         expect(
-            plainSinglePara.instructions?.contains("保留为有效 Markdown 链接") == false,
+            plainSinglePara.instructions?.contains("保留原文中的 Markdown 行内链接") == false,
             "plain request without links must omit link-preservation hint"
         )
     }
