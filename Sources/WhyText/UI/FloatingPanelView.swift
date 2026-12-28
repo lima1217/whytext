@@ -429,10 +429,6 @@ struct FloatingPanelTitlebarView: View {
 
     var body: some View {
         HStack(spacing: Spacing.x2) {
-            if let target = appModel.panelState.targetLanguage {
-                TargetLanguageMenu(current: target)
-            }
-
             if shouldShowStatus {
                 HStack(spacing: Spacing.x1) {
                     statusIcon
@@ -796,45 +792,6 @@ private struct SkeletonShimmerModifier: ViewModifier, Animatable {
                     offset = 1.6
                 }
             }
-    }
-}
-
-// MARK: - Target language
-
-/// Shows where the translation is going; picking another language retranslates.
-private struct TargetLanguageMenu: View {
-    @EnvironmentObject private var appModel: AppModel
-    var current: TranslationLanguage
-
-    var body: some View {
-        Menu {
-            ForEach(TranslationLanguage.allCases) { language in
-                Button {
-                    appModel.retranslate(to: language)
-                } label: {
-                    if language == current {
-                        Label(language.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(language.displayName)
-                    }
-                }
-            }
-        } label: {
-            Label(current.displayName, systemImage: "arrow.right")
-                .font(AstryxFont.microMedium)
-                .tracking(TypeRhythm.microTracking)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .tint(AstryxColor.textSecondary)
-        .controlSize(.small)
-        .foregroundStyle(AstryxColor.textSecondary)
-        .padding(.horizontal, Spacing.x2)
-        .padding(.vertical, 2)
-        .background(Capsule(style: .continuous).fill(AstryxColor.overlayHover))
-        .fixedSize()
-        .help(L10n.t("译文语言"))
-        .accessibilityLabel(L10n.f("译文语言：%@", current.displayName))
     }
 }
 

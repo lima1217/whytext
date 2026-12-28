@@ -716,11 +716,6 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
     }
 
-    func retranslate(to target: TranslationLanguage) {
-        guard target != panelState.targetLanguage else { return }
-        run(target: target)
-    }
-
     @discardableResult
     func askFollowUp(_ rawQuestion: String) -> Bool {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)

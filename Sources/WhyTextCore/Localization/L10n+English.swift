@@ -64,8 +64,6 @@ extension L10n {
         "复制": "Copy",
         "思考中": "Thinking",
         "搜索中": "Searching",
-        "译文语言": "Target language",
-        "译文语言：%@": "Target language: %@",
         "原文": "Source",
         "收起原文": "Hide source",
         "展开原文": "Show source",
