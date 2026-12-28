@@ -4,7 +4,7 @@ import WhyTextCore
 
 final class SettingsStore: ObservableObject {
     static let defaultTranslatePromptTemplate = """
-        将 `<source_text>` 中的英文译为自然、地道的简体中文译文。
+        将 `<source_text>` 中的英文译为准确、自然的简体中文。
 
         ## 规则
 
@@ -31,6 +31,32 @@ final class SettingsStore: ObservableObject {
 
     /// Earlier translate defaults, upgraded the same way as the explain ones.
     static let legacyTranslatePromptTemplates = [
+        // Earlier 3-rule default with vague "地道" phrasing in the opening line.
+        """
+        将 `<source_text>` 中的英文译为自然、地道的简体中文译文。
+
+        ## 规则
+
+        - **语境消歧与术语一致**：先通读全段，结合上下文判定领域与语域，再完成多义词的词义消歧；专业术语采用域内惯用译名或业内通行原文，全篇锁定单一译名。
+        - **汉语意合重构**：脱离英文形合骨架，按汉语意合与话题链重写：将多重后置定语拆为流水短句并核准修饰辖域；将名词化、被动语态与轻动词改写为直接的中文动宾短句；话题延续时以零形回指省去冗余主语与代词，自然顺接转折与因果。
+        - **语义保真与语域对等**：忠实传达原文的命题意义、情态强度（委婉、让步、限定与反讽）与褒贬分寸；以现代汉语书面语规范为底线，随原文语域贴合口吻与短句节奏；省略与跨句回指仅在直译生歧义时按语境显化。
+
+        ## 译风示范
+
+        原文：
+        Instead of patching the legacy build script, we scrapped it. The old setup was slower than needed—annoying enough to drag out every release. We no longer have a neat plugin layer, and you can’t keep a tool that’s completely generic and also finishes in under a second. We used wrappers to tame complex configs, but if a generator can maintain them, the tradeoff pays off.
+
+        译文：
+        我们没再给旧构建脚本打补丁，而是直接把它砍掉了。原先那套方案慢得没必要，每次发布都被它拖长，实在让人烦心。精巧的插件层确实没了，毕竟一个工具不可能既做到完全通用，又在一秒内跑完。过去我们靠封装层来驯服复杂配置，但只要生成器能把它们维护好，这个取舍就值了。
+
+        ## 输出
+
+        完整译出标题与正文，保留段落划分、行内代码与 Markdown 链接。仅输出最终译文，不附前后说明。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """,
         // Earlier 4-rule draft with duplicated register/written-standard instructions and overfit example terms.
         """
         将 `<source_text>` 中的英文译为符合现代汉语书面语规范、语域与原文对等的简体中文。
