@@ -452,16 +452,9 @@ struct FloatingPanelTitlebarView: View {
                 }
                 .rotationEffect(.degrees(pinned ? 0 : 45))
                 .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
-                .frame(width: 28, height: 22)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(AstryxColor.accent.opacity(0.14))
-                        .opacity(pinned ? 1 : 0)
-                        .scaleEffect(reduceMotion ? 1 : (pinned ? 1 : 0.88))
-                        .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
-                )
-                .quietButtonHover(cornerRadius: 11)
-                .contentShape(Capsule(style: .continuous))
+                .frame(width: 26, height: 24)
+                .quietButtonHover(cornerRadius: Radius.element)
+                .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
             }
             .buttonStyle(.quietIcon)
             .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
