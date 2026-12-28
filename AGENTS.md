@@ -20,8 +20,8 @@ macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`
 
 ## Interface & localization
 
-- **Before changing UI or microcopy**, read `docs/design/guidelines.md`: single-accent palette, warm-neutral opaque surfaces, type scale, controlled UI vocabulary, Foundation formatters, and destructive-action confirmation criteria.
-- **Localization (`L10n`)**: `zh-Hans` source-string-keyed lookup (`L10n.t("…")`, `L10n.f("…", …)`); add matching entries across all four sibling locale tables (`zh-Hant`, `en`, `ja`, `ko`) in `Sources/WhyTextCore/Localization/`.
+- **Before adding or modifying UI layout, styling, or microcopy**, read `docs/design/guidelines.md`: single-accent palette, warm-neutral opaque surfaces, type scale, controlled UI vocabulary, Foundation formatters, and destructive-action confirmation criteria.
+- **Localization (`L10n`)**: `zh-Hans` source-string-keyed lookup (`L10n.t("…")`, `L10n.f("…", …)`); keep all four sibling locale tables (`zh-Hant`, `en`, `ja`, `ko`) in `Sources/WhyTextCore/Localization/` in sync (`WhyTextCoreSmokeTests` fails on missing, unused, or mismatched-placeholder keys).
 - **Visual verification & previews**: headless snapshots in `Sources/WhyText/Utils/UISnapshotHarness.swift` (env flags and expanded-disclosure option in file header); commit-to-commit visual diff via `scripts/snapshot-at.sh` + `scripts/compare-report.py`; status-item icon preview via `scripts/menubar-icon-preview.sh`.
 
 ## Releasing

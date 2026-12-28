@@ -4,9 +4,11 @@ color contrast of the design tokens, number formatting smells, and APIs the
 design rules ban (system accent and hues, translucent materials).
 Rules and reasons: docs/design/guidelines.md.
 
-Run from the repo root:  python3 scripts/ux-audit.py
+Run from the repo root:  python3 scripts/ux-audit.py [--verbose]
+Prints a single summary line when clean; prints the full report on violations or --verbose.
 Exit code is the number of hard violations (0 = clean).
 """
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -106,11 +108,16 @@ def reason_scope(lines, idx):
     return lines[start: idx + 1]
 
 
-def main():
+def main(verbose: bool = False):
     violations = 0
-    print("# WhyText UI audit\n")
+    report: list[str] = []
 
-    print("## Text font sizes per surface (limit 4)\n")
+    def emit(line: str = ""):
+        report.append(line)
+
+    emit("# WhyText UI audit\n")
+
+    emit("## Text font sizes per surface (limit 4)\n")
     for surface, files in SURFACES.items():
         found = {}
         for f in files:
@@ -121,12 +128,12 @@ def main():
         flag = "OK" if len(sizes) <= 4 else "OVER"
         if flag == "OVER":
             violations += 1
-        print(f"- {surface}: {len(sizes)} sizes {sizes} [{flag}]")
+        emit(f"- {surface}: {len(sizes)} sizes {sizes} [{flag}]")
         for s in sizes:
-            print(f"    {s:g}pt: {', '.join(found[s][:6])}{' …' if len(found[s]) > 6 else ''}")
-    print()
+            emit(f"    {s:g}pt: {', '.join(found[s][:6])}{' …' if len(found[s]) > 6 else ''}")
+    emit()
 
-    print("## Styling that needs a written reason\n")
+    emit("## Styling that needs a written reason\n")
     patterns = {
         "italic": r"\.italic\(|\bitalic\b\)",
         "uppercase": r"uppercased\(\)|textCase\(\.upper",
@@ -150,20 +157,20 @@ def main():
                     hits.append((path.relative_to(ROOT), i, justified, line.strip()[:90]))
         unjustified = [h for h in hits if not h[2]]  # a "<Kind>: reason" comment in reason_scope justifies a hit
         violations += len(unjustified)
-        print(f"- {name}: {len(hits)} hits, {len(unjustified)} without an obvious reason")
+        emit(f"- {name}: {len(hits)} hits, {len(unjustified)} without an obvious reason")
         for p, i, ok, text in hits:
-            print(f"    {'  ' if ok else '! '}{p}:{i}  {text}")
+            emit(f"    {'  ' if ok else '! '}{p}:{i}  {text}")
     # Middle dots in user-facing strings
     dots = []
     for path in CORE.glob("Localization/*.swift"):
         for i, line in enumerate(path.read_text().splitlines(), 1):
             if "·" in line:
                 dots.append(f"{path.name}:{i}")
-    print(f"- middle dot in strings: {len(dots)} {dots[:8]}")
+    emit(f"- middle dot in strings: {len(dots)} {dots[:8]}")
     violations += len(dots)
-    print()
+    emit()
 
-    print("## Token contrast (WCAG 2.2: text >= 4.5, large text/icons >= 3)\n")
+    emit("## Token contrast (WCAG 2.2: text >= 4.5, large text/icons >= 3)\n")
     colors = dict(re.findall(r'static let (\w+) = Color\.dynamic\(light: "(#\w+)", dark: "#\w+"\)', tokens_src))
     dark = dict(re.findall(r'static let (\w+) = Color\.dynamic\(light: "#\w+", dark: "(#\w+)"\)', tokens_src))
     # macOS windowBackgroundColor (Sonoma): light #ECECEC, dark #1E1E1E; grouped form rows are #FFFFFF / #2A2A2A.
@@ -181,10 +188,10 @@ def main():
             if ratio < need and t != "textDisabled":
                 violations += 1
             row.append(f"{sname} {ratio:.2f}{mark}")
-        print(f"- {t}: " + ", ".join(row))
+        emit(f"- {t}: " + ", ".join(row))
     # Warm-gray check: neutral grays should lean warm (R >= B).
-    print()
-    print("## Gray temperature (R-B > 0 is warm; COOL is a violation)\n")
+    emit()
+    emit("## Gray temperature (R-B > 0 is warm; COOL is a violation)\n")
     for t in ("textPrimary", "textSecondary", "textDisabled", "borderEmphasized", "border", "sidebarBackground", "floatingBackground"):
         for mode, table in (("light", colors), ("dark", dark)):
             if t in table:
@@ -193,20 +200,20 @@ def main():
                 tag = "warm" if d > 0 else ("neutral" if d == 0 else "COOL")
                 if d < 0:
                     violations += 1
-                print(f"- {t} {mode} {table[t]}: R-B={d} {tag}")
-    print()
+                emit(f"- {t} {mode} {table[t]}: R-B={d} {tag}")
+    emit()
 
-    print("## Numbers built by string interpolation (should use a formatter)\n")
+    emit("## Numbers built by string interpolation (should use a formatter)\n")
     num = re.compile(r'L10n\.f\([^)]*String\((?!localized)[^)]*\)|"\\\(Int\([^)]*\* ?100\)\)%"|"\\\(Int\([^)]*\)\) pt"|String\(format: "%\.')
     for path in UI.rglob("*.swift"):
         for i, line in enumerate(path.read_text().splitlines(), 1):
             # HTTP status codes are identifiers, never grouped; debug logs aren't UI.
             if num.search(line) and "HTTP" not in line and "DebugLog" not in path.read_text().splitlines()[max(0, i - 3)] and "mouseUp" not in line:
-                print(f"  ! {path.relative_to(ROOT)}:{i}  {line.strip()[:100]}")
+                emit(f"  ! {path.relative_to(ROOT)}:{i}  {line.strip()[:100]}")
                 violations += 1
-    print()
+    emit()
 
-    print("## Banned APIs (guidelines §4 one accent, §5 flat surfaces)\n")
+    emit("## Banned APIs (guidelines §4 one accent, §5 flat surfaces)\n")
     banned = {
         "system accent / hue (use AstryxColor.accent or a token)": re.compile(
             r"Color\.accentColor|controlAccentColor|\.system(Blue|Orange|Pink|Purple|Teal|Indigo|Green|Yellow|Brown|Mint|Cyan)\b"),
@@ -220,12 +227,12 @@ def main():
                 if not line.strip().startswith("//") and pat.search(line):
                     hits.append(f"{path.relative_to(ROOT)}:{i}  {line.strip()[:90]}")
         violations += len(hits)
-        print(f"- {label}: {len(hits)}")
+        emit(f"- {label}: {len(hits)}")
         for h in hits:
-            print(f"  ! {h}")
-    print()
+            emit(f"  ! {h}")
+    emit()
 
-    print("## SwiftUI Form layout smells\n")
+    emit("## SwiftUI Form layout smells\n")
     # Wrapping multiple LabeledContent rows inside one TimelineView in a grouped Form
     # collapses them into a single row and drops native macOS row dividers.
     timeline_hits = []
@@ -249,13 +256,20 @@ def main():
             else:
                 i += 1
     violations += len(timeline_hits)
-    print(f"- TimelineView wrapping multiple Form rows: {len(timeline_hits)}")
+    emit(f"- TimelineView wrapping multiple Form rows: {len(timeline_hits)}")
     for h in timeline_hits:
-        print(f"  ! {h}")
-    print()
-    print(f"Hard violations: {violations}")
+        emit(f"  ! {h}")
+    emit()
+    emit(f"Hard violations: {violations}")
+    if verbose or violations > 0:
+        print("\n".join(report))
+    else:
+        print("UI audit: OK (0 hard violations)")
     return violations
 
 
 if __name__ == "__main__":
-    sys.exit(min(main(), 255))
+    parser = argparse.ArgumentParser(description="WhyText UI audit")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Print the full audit report even when there are no violations")
+    args = parser.parse_args()
+    sys.exit(min(main(verbose=args.verbose), 255))
