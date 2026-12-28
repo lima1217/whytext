@@ -82,7 +82,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func makePanel() -> NSPanel {
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: minWidth, height: minHeight)),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -99,7 +99,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
         panel.delegate = self
-        disableFullscreen(panel)
+        configureWindowButtons(panel)
         return panel
     }
 
@@ -267,8 +267,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         hostingView.sizingOptions = [.intrinsicContentSize]
     }
 
-    private func disableFullscreen(_ panel: NSPanel) {
-        panel.standardWindowButton(.zoomButton)?.isEnabled = false
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
+    private func configureWindowButtons(_ panel: NSPanel) {
+        for kind: NSWindow.ButtonType in [.miniaturizeButton, .zoomButton] {
+            panel.standardWindowButton(kind)?.isEnabled = false
+            panel.standardWindowButton(kind)?.isHidden = true
+        }
     }
 }
