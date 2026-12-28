@@ -477,8 +477,10 @@ struct FloatingPanelTitlebarView: View {
             .accessibilityLabel(pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"))
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .frame(height: 28)
-        .padding(.trailing, PanelTokens.horizontalPadding)
+        .frame(minHeight: 28, maxHeight: .infinity)
+        // Compensate for the 6pt horizontal hover bleed inside the 26pt button so the pin
+        // glyph's outer edge aligns with the 16pt card margin and mirrors the close button.
+        .padding(.trailing, PanelTokens.horizontalPadding - Spacing.x1_5)
         .tint(AstryxColor.accent)
         .accessibilityElement(children: .contain)
     }

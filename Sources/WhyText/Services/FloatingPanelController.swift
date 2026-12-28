@@ -272,5 +272,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             panel.standardWindowButton(kind)?.isEnabled = false
             panel.standardWindowButton(kind)?.isHidden = true
         }
+        // Align the close button's outer edge with the panel cards' 16pt horizontal inset
+        // (`PanelTokens.horizontalPadding`), mirroring the trailing pin icon on the right.
+        if let closeButton = panel.standardWindowButton(.closeButton),
+           let titlebarView = closeButton.superview {
+            closeButton.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                closeButton.leadingAnchor.constraint(equalTo: titlebarView.leadingAnchor, constant: Spacing.x4),
+                closeButton.centerYAnchor.constraint(equalTo: titlebarView.centerYAnchor),
+            ])
+        }
     }
 }
