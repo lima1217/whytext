@@ -8,6 +8,35 @@ final class SettingsStore: ObservableObject {
 
         ## 规则
 
+        - 语境消歧与术语一致：先通读全段，结合上下文判定领域与语域，再完成多义词的词义消歧；专业术语采用域内惯用译名或业内通行原文，全篇锁定单一译名。
+        - 隐喻与话语意译：英语比喻、习语及话语限定词（委婉、让步、转折标记）按语境中的真实意思意译，不照字面仿译，也不遗漏原文的限定与对比信息。
+        - 汉语意合与动宾重构：不照搬英文名词短语和被动语态，将多重后置定语、名词化结构改写为直接的中文动宾短句与流水句；以现代汉语书面语规范为底线，口吻与节奏贴合原文语域。
+
+        ## 译风示范
+
+        原文：
+        We scrapped the legacy build script instead of patching it—it slowed down every release. Still, a rewrite isn’t a silver bullet, strictly speaking. What actually moves the needle is the scope you set early, assumptions tested in practice, and issues surfaced before launch.
+
+        译文：
+        旧构建脚本每次都会拖慢发布，我们没再打补丁，直接把它砍掉了。不过严格来说，重写也算不上万能解法。真正起作用的，是前期怎么定范围、有没有在实践中验证假设，以及上线前能否把问题暴露出来。
+
+        ## 输出
+
+        完整译出标题与正文，保留段落划分、行内代码与 Markdown 链接。仅输出最终译文，不附前后说明；仅在原文含文化负载词、典故或关键术语时，于文末附简短「译者注」。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
+
+    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    static let legacyTranslatePromptTemplates = [
+        // Earlier 3-rule default with heavier linguistic meta-jargon and the older build-script exemplar.
+        """
+        将 `<source_text>` 中的英文译为准确、自然的简体中文。
+
+        ## 规则
+
         - **语境消歧与术语一致**：先通读全段，结合上下文判定领域与语域，再完成多义词的词义消歧；专业术语采用域内惯用译名或业内通行原文，全篇锁定单一译名。
         - **汉语意合重构**：脱离英文形合骨架，按汉语意合与话题链重写：将多重后置定语拆为流水短句并核准修饰辖域；将名词化、被动语态与轻动词改写为直接的中文动宾短句；话题延续时以零形回指省去冗余主语与代词，自然顺接转折与因果。
         - **语义保真与语域对等**：忠实传达原文的命题意义、情态强度（委婉、让步、限定与反讽）与褒贬分寸；以现代汉语书面语规范为底线，随原文语域贴合口吻与短句节奏；省略与跨句回指仅在直译生歧义时按语境显化。
@@ -27,10 +56,7 @@ final class SettingsStore: ObservableObject {
         <source_text>
         {{text}}
         </source_text>
-        """
-
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
-    static let legacyTranslatePromptTemplates = [
+        """,
         // Earlier 3-rule default with vague "地道" phrasing in the opening line.
         """
         将 `<source_text>` 中的英文译为自然、地道的简体中文译文。
