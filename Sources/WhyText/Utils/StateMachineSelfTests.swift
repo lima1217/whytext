@@ -343,7 +343,7 @@ public enum StateMachineSelfTests {
         )
         let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
         expect(renderedSingle.instructions?.hasPrefix("将 `<source_text>` 中的英文译为") == true, "translate instructions must start with static system prompt")
-        expect(renderedSingle.instructions?.contains("语义保真与语域对等") == true, "translate instructions belong in system/instructions")
+        expect(renderedSingle.instructions?.contains("语境定调与词义消歧") == true, "translate instructions belong in system/instructions")
         expect(renderedSingle.instructions?.contains("仅输出最终译文，不附前后说明") == true, "translate output rules belong in system/instructions")
         expect(renderedSingle.instructions?.contains("dopamine → 多巴胺") == true, "glossary hint belongs in system/instructions")
         expect(renderedSingle.instructions?.contains("保持原文段落结构") == false, "single-paragraph input must not include multi-paragraph hint")
@@ -477,7 +477,7 @@ public enum StateMachineSelfTests {
                 expect(messages[0]["role"] as? String == "system", "DeepSeek first message must be system")
                 let systemContent = messages[0]["content"] as? String
                 expect(systemContent?.hasPrefix("将 `<source_text>` 中的英文译为") == true, "DeepSeek system message must start with static rules prefix for context caching")
-                expect(systemContent?.contains("语义保真与语域对等") == true, "DeepSeek system message must carry new translation rules")
+                expect(systemContent?.contains("语境定调与词义消歧") == true, "DeepSeek system message must carry new translation rules")
                 expect(messages[1]["role"] as? String == "user", "DeepSeek second message must be user")
                 expect(messages[1]["content"] as? String == "<source_text>\n\(singleSentence)\n</source_text>", "DeepSeek user message must carry only wrapped source text")
             } else {

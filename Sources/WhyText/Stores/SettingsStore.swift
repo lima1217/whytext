@@ -4,6 +4,36 @@ import WhyTextCore
 
 final class SettingsStore: ObservableObject {
     static let defaultTranslatePromptTemplate = """
+        将 `<source_text>` 中的英文译为符合现代汉语书面语规范、语域与原文对等的简体中文。
+
+        ## 规则
+
+        - **语境定调与词义消歧**：落笔前通读全段，综合全篇线索判定所属领域（软件工程、AI、商业、学术、日常讨论等）与语域（正式度、口吻、作者姿态），再据此为多义词锁定语境义项（如技术讨论中的 `senior` 指资深从业者，`context` 指上下文）；专业术语采用该领域通行译名或业内惯用原文，全篇沿用单一译名。
+        - **语义与情态保真**：忠实传达命题内容、情态强度与褒贬分寸，委婉、让步、限定与反讽的力度与原文对等。
+        - **汉语意合重构**：以命题意义为锚，按汉语意合与话题链重写：将多重后置定语拆为流水短句并核准修饰辖域；将名词化结构、被动语态与轻动词（进行/提供/允许/使之）还原为直接的动宾短句；话题延续时用零形回指承前省略主语与代词；按事理顺序接续隐含的因果与转折。
+        - **书面语规范与语域贴合**：以规范书面语为底线，口吻随原文语域调整：随性讨论译得自然口语化，正式文本译得平实严谨，保留原文的短句节奏与言外之意。
+
+        ## 译风示范
+
+        原文：
+        Instead of patching the legacy build script, we scrapped it. The old setup was slower than needed—annoying enough to drag out every release. We no longer have a neat plugin layer, and you can’t keep a tool that’s completely generic and also finishes in under a second. We used wrappers to tame complex configs, but if a generator can maintain them, the tradeoff pays off.
+
+        译文：
+        我们没再给旧构建脚本打补丁，而是直接把它砍掉了。原先那套方案慢得没必要，每次发布都被它拖长，实在让人烦心。精巧的插件层确实没了，毕竟一个工具不可能既做到完全通用，又在一秒内跑完。过去我们靠封装层来驯服复杂配置，但只要生成器能把它们维护好，这个取舍就值了。
+
+        ## 输出
+
+        完整译出标题与正文，保留段落划分、行内代码与 Markdown 链接。仅输出最终译文，不附前后说明。
+
+        <source_text>
+        {{text}}
+        </source_text>
+        """
+
+    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    static let legacyTranslatePromptTemplates = [
+        // Earlier default with blanket negation bans, punctuation/number micro-rules, and no whole-passage domain disambiguation.
+        """
         将 `<source_text>` 中的英文译为克制、平实、符合现代汉语书面语规范的简体中文译文。
 
         ## 规则
@@ -29,10 +59,7 @@ final class SettingsStore: ObservableObject {
         <source_text>
         {{text}}
         </source_text>
-        """
-
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
-    static let legacyTranslatePromptTemplates = [
+        """,
         // Earlier default before adopting contrastive-linguistics / editorial domain terminology.
         """
         将 `<source_text>` 中的英文译为克制、平实、符合现代简体中文习惯的译文。
