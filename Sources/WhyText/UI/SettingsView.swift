@@ -93,8 +93,7 @@ private struct SettingsSidebar: View {
             if appModel.updateChecker.availableUpdate != nil { return .success }
             return nil
         case .translation:
-            let store = appModel.settingsStore
-            let valid = store.translatePromptTemplate.contains("{{text}}") && store.explainPromptTemplate.contains("{{text}}")
+            let valid = appModel.settingsStore.translatePromptTemplate.contains("{{text}}")
             return valid ? nil : .danger
         case .providers:
             return appModel.hasUsableProvider ? nil : .warning

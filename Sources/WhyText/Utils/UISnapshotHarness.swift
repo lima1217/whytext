@@ -84,7 +84,7 @@ enum UISnapshotHarness {
                     }
                 }
                 if wanted("bubble") {
-                let bubble = SelectionBubbleBar(onTranslate: {}, onExplain: {}, onHoverChange: { _ in })
+                let bubble = SelectionBubbleBar(onTranslate: {}, onHoverChange: { _ in })
                     .padding(Spacing.x6)
                     .background(Color(nsColor: .textBackgroundColor))
                 capture(bubble, size: nil, appearance: nsAppearance,
@@ -113,7 +113,6 @@ enum UISnapshotHarness {
         var result = PanelState()
         result.selectedText = "Serendipity is the occurrence of events by chance in a happy or beneficial way."
         result.resultText = "**意外之喜**：指偶然发生、结果令人愉快或有益的事情。"
-        result.lastAction = .translate
         result.lastInputText = result.selectedText
         result.targetLanguage = .simplifiedChinese
         result.phase = .result
@@ -121,7 +120,6 @@ enum UISnapshotHarness {
 
         var loading = PanelState()
         loading.selectedText = result.selectedText
-        loading.lastAction = .translate
         loading.lastInputText = result.selectedText
         loading.targetLanguage = .simplifiedChinese
         loading.activeProviderName = "DeepSeek"
@@ -131,7 +129,6 @@ enum UISnapshotHarness {
         var streaming = PanelState()
         streaming.selectedText = result.selectedText
         streaming.resultText = "**意外之喜**：指偶然发生、结果令人愉快"
-        streaming.lastAction = .translate
         streaming.lastInputText = result.selectedText
         streaming.targetLanguage = .simplifiedChinese
         streaming.activeProviderName = "DeepSeek"
@@ -141,7 +138,6 @@ enum UISnapshotHarness {
 
         var error = PanelState()
         error.selectedText = result.selectedText
-        error.lastAction = .translate
         error.lastInputText = result.selectedText
         error.targetLanguage = .simplifiedChinese
         error.phase = .result
@@ -162,7 +158,6 @@ enum UISnapshotHarness {
 
         > 相关的内容排得近，无关的区块隔得远。
         """
-        rich.lastAction = .explain
         rich.lastInputText = rich.selectedText
         rich.targetLanguage = .simplifiedChinese
         rich.phase = .result

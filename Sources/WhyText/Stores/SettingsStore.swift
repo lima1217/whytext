@@ -29,7 +29,8 @@ final class SettingsStore: ObservableObject {
         </source_text>
         """
 
-    /// Earlier translate defaults, upgraded the same way as the explain ones.
+    /// Earlier translate defaults; saved copies upgrade to the current default once,
+    /// while customized prompts stay put.
     static let legacyTranslatePromptTemplates = [
         // Earlier 3-rule default with heavier linguistic meta-jargon and the older build-script exemplar.
         """
@@ -277,178 +278,10 @@ final class SettingsStore: ObservableObject {
         // Before automatic direction: always English → Simplified Chinese.
         "把下面的英文翻译成简体中文。只输出译文。\n\n{{text}}",
     ]
-    /// Previous web-search sentence kept verbatim so saved legacy explain defaults still match on upgrade.
-    private static let legacyWebSearchInstruction = "拿不准的专名、术语或背景，先搜索，拿到更精确的上下文再解释；搜完仍存疑的，照旧标成不确定。"
-
-    static let defaultExplainPromptTemplate = """
-        读者在阅读中遇到理解障碍，选中了 `<text>`。无论原文为何语种，直接以{{target}}作语境释义（聚焦命题内容与语用意义，而非逐句翻译或词法句法分析）。
-
-        有 `<context>` 时据此锁定语境，按 `<text>` 的语言粒度分类释义：
-        - **词项、短语、专名或缩略语**：结合 `<context>` 完成词义消歧，说明其当前语境所指及在句中的话语功能。
-        - **句子或段落**：首句用平实语言点出核心命题，随后依次疏通理解卡点——所指对象（人物、事件、概念）、隐含预设与上下文逻辑衔接。
-
-        \(UnifiedTranslationRequest.webSearchInstruction)
-
-        表达与边界：
-        - **最小充分背景**：仅补充读懂当前片段所必需的背景信息；抽象概念可借日常类比点明，避免百科式展开。
-        - **认识论边界**：严格立足原文、`<context>` 与确证事实，不作无据外推；存疑之处直接标明不确定。
-        - **读者导向与体裁**：输出面向普通读者的平实日常{{target}}，写成纯自然段（无标题、列表或加粗）；首句直入意思，疏通即止，便于读者接回原文继续阅读。
-
-        <text>
-        {{text}}
-        </text>
-        """
-
-    /// Earlier explain defaults. Saved copies upgrade to the current default once,
-    /// while customized prompts stay put.
-    static let legacyExplainPromptTemplates = [
-        // Earlier default with colloquial buddy-persona framing before adopting pragmatics/explication terminology.
-        """
-        读者在阅读中卡在 <text> 这一处。像朋友在旁边聊明白那样，无论原文是什么语言，都直接用{{target}}讲清内容本身的意思（不逐句翻译，不拆语法）。
-
-        有 <context> 时据此锁定当前语境，按 <text> 的粒度来解释：
-        - 词、短语、专名或缩写：只讲它在当前语境下指什么，以及在句中起什么作用。
-        - 句子或段落：先用一句大白话点出大意，再把影响读懂的卡点逐一讲通（涉及的人、事、概念指什么，隐含了什么前提，前后逻辑如何衔接）。
-
-        \(legacyWebSearchInstruction)
-
-        表达与边界：
-        - 扫清卡点为止：背景只补读懂所需的那一点，难懂的概念可用日常比方带过。
-        - 忠于依据：只讲原文、语境与确知事实能支撑的内容，存疑处直说存疑。
-        - 输出形式：只用平实的纯自然段（无标题、列表或加粗）；第一句直接落到意思上，讲到读者能接回原文继续读下去即止。
-
-        <text>
-        {{text}}
-        </text>
-        """,
-        // Heavy on prohibitions, buried branches in one paragraph, and scoped <context> only to words.
-        """
-        我在读东西，读到 <text> 里这部分没看懂。像朋友聊天那样，用{{target}}跟我讲讲它在这里是什么意思。
-
-        用几段自然的话直接讲，别用标题、列表、加粗，也别写「一句话总结」这类格式。
-
-        选的是一个词或短语，就说它在这里指什么、在这句话里起什么作用；有几种意思时只讲这里用的那个，有 <context> 就照 <context> 判断。选的是一句或一段，就先说它大意在讲什么，再顺着把读懂它需要的东西带出来：提到的人和事指什么，背后默认了什么，前后怎么接上。
-
-        讲的是意思，不是语言：别分析语法，别谈怎么翻译；原文是外文，就直接用{{target}}讲意思。背景只补读懂所需的那一点，难懂的地方可以打个日常的比方。拿不准的就直说拿不准，别编。
-
-        \(legacyWebSearchInstruction)
-
-        讲清楚就停：不要开场白，不要总结，也不用问我还有没有问题，想追问我会自己问。
-
-        <text>
-        {{text}}
-        </text>
-        """,
-        // Word/passage branches, but answered as bullet lists rather than talk.
-        """
-        我在读东西，选中了 <text> 里的文字，没看懂。请用{{target}}讲清它在这里是什么意思。
-
-        先看选中的是什么：
-        - 一个词、术语、专名、缩写或短语：说清它在这里指什么，再说它在这句话里起什么作用。有几种意思时，只讲这里用的那个；有 <context> 时，按 <context> 判断。
-        - 一句话或一段话：先用一句话点出它在讲什么；再补上读懂它需要的关键点：提到的概念、人物或事件指什么，隐含了什么前提，前后怎么推进。
-
-        讲的是意思，不是语言：不分析语法，不谈怎么翻译。原文是外文时，直接用{{target}}讲意思，不逐句翻译。
-
-        背景只补读懂所需的那一点。难懂的概念可以用一个日常比喻帮助理解。原文和你都拿不准的地方，标成不确定，不编。
-
-        \(legacyWebSearchInstruction)
-
-        白话、短句；讲清楚就停，不写开场白、总结或延伸议论。
-
-        <text>
-        {{text}}
-        </text>
-        """,
-        // Passage-only: a selected word was forced into "what the author argues",
-        // with definitions and background ruled out.
-        """
-        我在读下面这段文字，想弄懂它在说什么。请用白话把内容讲清楚。
-
-        解释的对象是内容本身：作者在讲什么事、想表达什么观点、凭什么这么说。不讲语言本身：不逐词释义，不谈原文用词、语法，也不谈怎么翻译或为什么这样译。原文是外文时，直接用{{target}}讲它的内容。
-
-        忠于原文事实与语气；只写原文能支撑的内容。
-
-        1. 先用一句话点出它在讲什么。
-           完成标准：读者不看原文也能抓住主题。
-        2. 再补上读懂它需要的关键点：提到的概念、人物或事件指什么，隐含了什么前提，前后怎么推进。
-           完成标准：每一句都能回溯到原文；说不清的标成不确定，不当成事实。
-        3. 到此为止。
-           完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
-
-        \(legacyWebSearchInstruction)
-
-        用{{target}}写；短句；能短则短。
-
-        <text>
-        {{text}}
-        </text>
-        """,
-        // Fixed Chinese output before {{target}}.
-        """
-        我在读下面这段文字，想弄懂它在说什么。请用白话把内容讲清楚。
-
-        解释的对象是内容本身：作者在讲什么事、想表达什么观点、凭什么这么说。不讲语言本身：不逐词释义，不谈原文用词、语法，也不谈怎么翻译或为什么这样译。原文是外文时，直接用中文讲它的内容。
-
-        忠于原文事实与语气；只写原文能支撑的内容。
-
-        1. 先用一句话点出它在讲什么。
-           完成标准：读者不看原文也能抓住主题。
-        2. 再补上读懂它需要的关键点：提到的概念、人物或事件指什么，隐含了什么前提，前后怎么推进。
-           完成标准：每一句都能回溯到原文；说不清的标成不确定，不当成事实。
-        3. 到此为止。
-           完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
-
-        \(legacyWebSearchInstruction)
-
-        简体中文；短句；能短则短。
-
-        <text>
-        {{text}}
-        </text>
-        """,
-        // Before server-side search.
-        """
-        用白话讲清下面文字的要义。
-
-        要义：作者实际想表达的意思。忠于原文事实与语气；只写原文能支撑的内容。
-
-        1. 先用一句话点出它在讲什么。
-           完成标准：读者不看原文也能抓住主题。
-        2. 再用通俗话补上理解所需的关键点（难词、专名、隐含前提、句子关系）。
-           完成标准：每一句都能回溯到原文；说不清的标成不确定，不当成事实。
-        3. 到此为止。
-           完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
-
-        简体中文；短句；能短则短。
-
-        {{text}}
-        """,
-        // With search, but "难词" steered foreign-language input into word
-        // glosses and translation notes instead of explaining the content.
-        """
-        用白话讲清下面文字的要义。
-
-        要义：作者实际想表达的意思。忠于原文事实与语气；只写原文能支撑的内容。
-
-        1. 先用一句话点出它在讲什么。
-           完成标准：读者不看原文也能抓住主题。
-        2. 再用通俗话补上理解所需的关键点（难词、专名、隐含前提、句子关系）。
-           完成标准：每一句都能回溯到原文；说不清的标成不确定，不当成事实。
-        3. 到此为止。
-           完成标准：没有延伸议论、背景科普、或「还可以这样理解」。
-
-        拿不准的专名、术语或背景，先搜索，拿到更精确的上下文再解释；搜完仍存疑的，照旧标成不确定。
-
-        简体中文；短句；能短则短。
-
-        {{text}}
-        """,
-    ]
 
     @Published var providers: [LLMProvider]
     @Published var selectedProviderID: UUID?
     @Published var translatePromptTemplate: String
-    @Published var explainPromptTemplate: String
     @Published var hotKeyShortcut: KeyboardShortcut?
     /// Optional second shortcut that starts a screenshot-and-translate.
     @Published var ocrHotKeyShortcut: KeyboardShortcut?
@@ -506,7 +339,6 @@ final class SettingsStore: ObservableObject {
             self.providers = decoded.providers
             self.selectedProviderID = decoded.selectedProviderID
             self.translatePromptTemplate = decoded.translatePromptTemplate
-            self.explainPromptTemplate = decoded.explainPromptTemplate
             self.hotKeyShortcut = decoded.hotKeyShortcut
             self.ocrHotKeyShortcut = decoded.ocrHotKeyShortcut
             self.enableStreaming = decoded.enableStreaming
@@ -526,23 +358,11 @@ final class SettingsStore: ObservableObject {
                 self.translatePromptTemplate = Self.defaultTranslatePromptTemplate
             }
 
-            if self.explainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                self.explainPromptTemplate = Self.defaultExplainPromptTemplate
-            }
-
             let translate = self.translatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
             if Self.legacyTranslatePromptTemplates.contains(where: {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines) == translate
             }) {
                 self.translatePromptTemplate = Self.defaultTranslatePromptTemplate
-                schedulePersist()
-            }
-
-            let explain = self.explainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-            if Self.legacyExplainPromptTemplates.contains(where: {
-                $0.trimmingCharacters(in: .whitespacesAndNewlines) == explain
-            }) {
-                self.explainPromptTemplate = Self.defaultExplainPromptTemplate
                 schedulePersist()
             }
 
@@ -580,7 +400,6 @@ final class SettingsStore: ObservableObject {
             self.providers = [defaultProvider]
             self.selectedProviderID = defaultProvider.id
             self.translatePromptTemplate = Self.defaultTranslatePromptTemplate
-            self.explainPromptTemplate = Self.defaultExplainPromptTemplate
             self.hotKeyShortcut = KeyboardShortcut.defaultShortcut
             self.ocrHotKeyShortcut = nil
             self.enableStreaming = true
@@ -647,10 +466,6 @@ final class SettingsStore: ObservableObject {
         translatePromptTemplate = Self.defaultTranslatePromptTemplate
     }
 
-    func resetExplainPromptTemplateToDefault() {
-        explainPromptTemplate = Self.defaultExplainPromptTemplate
-    }
-
     private func bindAutoSave() {
         $providers
             .dropFirst()
@@ -663,11 +478,6 @@ final class SettingsStore: ObservableObject {
             .store(in: &cancellables)
 
         $translatePromptTemplate
-            .dropFirst()
-            .sink { [weak self] _ in self?.schedulePersist() }
-            .store(in: &cancellables)
-
-        $explainPromptTemplate
             .dropFirst()
             .sink { [weak self] _ in self?.schedulePersist() }
             .store(in: &cancellables)
@@ -759,7 +569,6 @@ final class SettingsStore: ObservableObject {
             providers: providers,
             selectedProviderID: selectedProviderID,
             translatePromptTemplate: translatePromptTemplate,
-            explainPromptTemplate: explainPromptTemplate,
             hotKeyShortcut: hotKeyShortcut,
             ocrHotKeyShortcut: ocrHotKeyShortcut,
             enableStreaming: enableStreaming,
@@ -804,7 +613,6 @@ private struct PersistedSettings: Codable {
     var providers: [LLMProvider]
     var selectedProviderID: UUID?
     var translatePromptTemplate: String
-    var explainPromptTemplate: String
     var hotKeyShortcut: KeyboardShortcut?
     var ocrHotKeyShortcut: KeyboardShortcut?
     var enableStreaming: Bool
@@ -824,7 +632,6 @@ private struct PersistedSettings: Codable {
         providers: [LLMProvider],
         selectedProviderID: UUID?,
         translatePromptTemplate: String,
-        explainPromptTemplate: String,
         hotKeyShortcut: KeyboardShortcut?,
         ocrHotKeyShortcut: KeyboardShortcut?,
         enableStreaming: Bool,
@@ -843,7 +650,6 @@ private struct PersistedSettings: Codable {
         self.providers = providers
         self.selectedProviderID = selectedProviderID
         self.translatePromptTemplate = translatePromptTemplate
-        self.explainPromptTemplate = explainPromptTemplate
         self.hotKeyShortcut = hotKeyShortcut
         self.ocrHotKeyShortcut = ocrHotKeyShortcut
         self.enableStreaming = enableStreaming
@@ -865,8 +671,6 @@ private struct PersistedSettings: Codable {
         self.providers = try container.decode([LLMProvider].self, forKey: .providers)
         self.selectedProviderID = try container.decodeIfPresent(UUID.self, forKey: .selectedProviderID)
         self.translatePromptTemplate = try container.decode(String.self, forKey: .translatePromptTemplate)
-        self.explainPromptTemplate = try container.decodeIfPresent(String.self, forKey: .explainPromptTemplate)
-            ?? SettingsStore.defaultExplainPromptTemplate
         self.hotKeyShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .hotKeyShortcut)
         self.ocrHotKeyShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .ocrHotKeyShortcut)
         self.enableStreaming = try container.decodeIfPresent(Bool.self, forKey: .enableStreaming) ?? true

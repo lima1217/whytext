@@ -6,7 +6,6 @@ import WhyTextCore
 final class SelectionBubbleController: NSObject, NSWindowDelegate {
     /// Receive the bubble's frame, so the panel can grow out of where it was.
     var onTranslate: ((NSRect?) -> Void)?
-    var onExplain: ((NSRect?) -> Void)?
 
     private var panel: NSPanel?
     /// Bumped by every show and hide, so a fade-out that finishes after the bubble
@@ -26,9 +25,6 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
         let hostingView = NSHostingView(rootView: SelectionBubbleBar(
             onTranslate: { [weak self] in
                 self?.handleAction(self?.onTranslate)
-            },
-            onExplain: { [weak self] in
-                self?.handleAction(self?.onExplain)
             },
             onHoverChange: { [weak self] hovering in
                 self?.setHoverPaused(hovering)
@@ -224,36 +220,23 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
 
 // MARK: - Bubble View
 
-/// Compact dual-action bar near the selected text: translate + explain.
-/// Translucent material chrome with the result panel's quiet icon buttons, so it
+/// Compact translate action pill near the selected text.
+/// Opaque warm-neutral surface with the result panel's quiet icon button, so it
 /// reads as WhyText without stealing focus from the selection.
 struct SelectionBubbleBar: View {
     var onTranslate: () -> Void
-    var onExplain: () -> Void
     var onHoverChange: (Bool) -> Void
 
     @State private var appeared = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: Metrics.spacing) {
-            QuietLabelButton(
-                title: L10n.t("翻译"),
-                systemName: "character.bubble",
-                action: onTranslate
-            )
-            .help(L10n.t("翻译所选文字"))
-            Rectangle()
-                .fill(AstryxColor.border)
-                .frame(width: 1, height: Metrics.dividerHeight)
-                .accessibilityHidden(true)
-            QuietLabelButton(
-                title: L10n.t("解释"),
-                systemName: "questionmark.circle",
-                action: onExplain
-            )
-            .help(L10n.t("结合上下文解释所选文字"))
-        }
+        QuietLabelButton(
+            title: L10n.t("翻译"),
+            systemName: "character.bubble",
+            action: onTranslate
+        )
+        .help(L10n.t("翻译所选文字"))
         .padding(Metrics.padding)
         .background(bubbleSurface)
         .overlay(
@@ -298,6 +281,4 @@ private enum Metrics {
     /// Concentric with the button hover fill: radius = `Radius.element` + padding.
     static let radius: CGFloat = Radius.element + padding
     static let padding: CGFloat = 4
-    static let spacing: CGFloat = 2
-    static let dividerHeight: CGFloat = 16
 }

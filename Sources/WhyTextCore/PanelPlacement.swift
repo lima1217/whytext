@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Where the result panel sits next to the text it explains: beside the selection,
+/// Where the result panel sits next to the text it translates: beside the selection,
 /// never over it, growing away from it as the answer streams in.
 public struct PanelPlacement: Equatable, Sendable {
     public enum Growth: Equatable, Sendable {

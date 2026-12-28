@@ -185,7 +185,7 @@ struct FloatingPanelView: View {
 
     private var showsFollowUpField: Bool {
         hasResult
-            && appModel.panelState.lastAction != nil
+            && appModel.panelState.lastInputText != nil
             && (appModel.panelState.errorMessage?.isEmpty ?? true)
     }
 
@@ -193,7 +193,6 @@ struct FloatingPanelView: View {
         VStack(alignment: .leading, spacing: Spacing.x2_5) {
             HStack(spacing: Spacing.x2) {
                 LoadingStageLabel(
-                    action: appModel.panelState.lastAction ?? .translate,
                     activity: appModel.panelState.activity,
                     targetLanguage: appModel.panelState.targetLanguage,
                     providerName: appModel.panelState.activeProviderName,
@@ -369,25 +368,11 @@ struct FloatingPanelView: View {
             return nil
         }
 
-        if appModel.panelState.lastAction == .translate,
-           appModel.panelState.appliedGlossaryCount > 0 {
+        if appModel.panelState.appliedGlossaryCount > 0 {
             return FooterMeta(
                 icon: "star.fill",
                 text: L10n.f("已套用 %@ 条术语", appModel.panelState.appliedGlossaryCount.formatted())
             )
-        }
-
-        if appModel.panelState.lastAction == .explain,
-           let source = appModel.panelState.lookupSource {
-            let hasSentence = !(source.sentence?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            let appName = source.appName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if hasSentence && !appName.isEmpty {
-                return FooterMeta(icon: "text.quote", text: L10n.f("已结合「%@」的所在句子上下文", appName))
-            } else if hasSentence {
-                return FooterMeta(icon: "text.quote", text: L10n.t("已结合所在句子上下文"))
-            } else if !appName.isEmpty {
-                return FooterMeta(icon: "app", text: L10n.f("来源应用：%@", appName))
-            }
         }
 
         return nil
@@ -403,17 +388,16 @@ struct FloatingPanelView: View {
     }
 
     private var accessibilityLabel: String {
-        let action = appModel.panelState.lastAction ?? .translate
         if appModel.panelState.isLoading {
-            return action.inProgressAccessibilityLabel
+            return L10n.t("正在翻译")
         }
         if let error = appModel.panelState.errorMessage, !error.isEmpty {
-            return action.failedTitle
+            return L10n.t("翻译失败")
         }
         if hasResult {
-            return action.resultTitle
+            return L10n.t("翻译结果")
         }
-        return action.windowTitle
+        return L10n.t("翻译窗口")
     }
 
     private var accessibilityValue: String {
@@ -434,7 +418,7 @@ struct FloatingPanelView: View {
     }
 
     private var canRetry: Bool {
-        appModel.panelState.lastAction != nil && appModel.panelState.lastInputText != nil
+        appModel.panelState.lastInputText != nil
     }
 }
 
@@ -445,11 +429,7 @@ struct FloatingPanelTitlebarView: View {
 
     var body: some View {
         HStack(spacing: Spacing.x2) {
-            if appModel.panelState.lastAction != nil {
-                PanelModeSwitch()
-            }
-
-            if let target = appModel.panelState.targetLanguage, appModel.panelState.lastAction == .translate {
+            if let target = appModel.panelState.targetLanguage {
                 TargetLanguageMenu(current: target)
             }
 
@@ -596,11 +576,10 @@ struct FloatingPanelTitlebarView: View {
         (appModel.panelState.errorMessage?.isEmpty == false) ? .danger : .neutral
     }
 
-    /// The mode switch already names the action, so the badge only spells out
-    /// thinking/searching and failures.
+    /// The badge spells out thinking/searching, chunk progress, and failures.
     private var activityTitle: String? {
         if let error = appModel.panelState.errorMessage, !error.isEmpty {
-            return (appModel.panelState.lastAction ?? .translate).failedTitle
+            return L10n.t("翻译失败")
         }
         guard appModel.panelState.isLoading else { return nil }
         switch appModel.panelState.activity {
@@ -615,18 +594,17 @@ struct FloatingPanelTitlebarView: View {
     }
 
     private var headerTitle: String {
-        let action = appModel.panelState.lastAction ?? .translate
         if let error = appModel.panelState.errorMessage, !error.isEmpty {
-            return action.failedTitle
+            return L10n.t("翻译失败")
         }
         if appModel.panelState.isLoading {
             switch appModel.panelState.activity {
             case .thinking: return L10n.t("思考中")
             case .searching: return L10n.t("搜索中")
-            case nil: return action.inProgressTitle
+            case nil: return L10n.t("翻译中")
             }
         }
-        return action.displayName
+        return L10n.t("翻译")
     }
 }
 
@@ -663,7 +641,6 @@ private struct PanelIconButton: View {
 /// Progressive stage text before the first token arrives, so waiting feels active
 /// rather than stalled.
 private struct LoadingStageLabel: View {
-    var action: PanelAction
     var activity: LLMActivity?
     var targetLanguage: TranslationLanguage?
     var providerName: String?
@@ -711,21 +688,13 @@ private struct LoadingStageLabel: View {
         if elapsed >= 2.5 {
             return L10n.t("模型响应较慢，仍在等待首字…")
         }
-        switch action {
-        case .translate:
-            if let target = targetLanguage?.displayName {
-                if let providerName, !providerName.isEmpty {
-                    return L10n.f("正在用 %1$@ 译为「%2$@」…", providerName, target)
-                }
-                return L10n.f("正在译为「%@」…", target)
-            }
-            return L10n.t("正在翻译…")
-        case .explain:
+        if let target = targetLanguage?.displayName {
             if let providerName, !providerName.isEmpty {
-                return L10n.f("正在用 %@ 解释…", providerName)
+                return L10n.f("正在用 %1$@ 译为「%2$@」…", providerName, target)
             }
-            return L10n.t("正在解释…")
+            return L10n.f("正在译为「%@」…", target)
         }
+        return L10n.t("正在翻译…")
     }
 }
 
@@ -827,35 +796,6 @@ private struct SkeletonShimmerModifier: ViewModifier, Animatable {
                     offset = 1.6
                 }
             }
-    }
-}
-
-// MARK: - Mode switch
-
-/// Translate / explain toggle; switching reruns the same selection.
-private struct PanelModeSwitch: View {
-    @EnvironmentObject private var appModel: AppModel
-
-    var body: some View {
-        Picker(L10n.t("模式"), selection: selection) {
-            ForEach(PanelAction.allCases, id: \.self) { action in
-                Text(action.displayName).tag(action)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
-    }
-
-    private var selection: Binding<PanelAction> {
-        Binding(
-            get: { appModel.panelState.lastAction ?? .translate },
-            set: { action in
-                guard action != appModel.panelState.lastAction else { return }
-                appModel.switchAction(to: action)
-            }
-        )
     }
 }
 
@@ -977,7 +917,7 @@ private struct SourceTextDisclosure: View {
 
 // MARK: - Manual input
 
-/// Shown when nothing was selected: type or paste, then translate or explain.
+/// Shown when nothing was selected: type or paste, then translate.
 /// ⌘↩ translates, Esc closes; plain Return inserts a newline.
 private struct ManualInputView: View {
     @EnvironmentObject private var appModel: AppModel
@@ -1007,7 +947,7 @@ private struct ManualInputView: View {
                 text: $text,
                 placeholder: L10n.t("输入或粘贴要翻译的文字…"),
                 fontSize: CGFloat(appModel.settingsStore.translationFontSize),
-                onSubmit: { submit(.translate) },
+                onSubmit: submit,
                 onEscape: { appModel.closePanel() }
             )
             .frame(
@@ -1025,13 +965,8 @@ private struct ManualInputView: View {
 
                 Spacer(minLength: 0)
 
-                QuietLabelButton(title: L10n.t("解释"), systemName: "questionmark.circle") {
-                    submit(.explain)
-                }
-                .disabled(isEmpty)
-
                 QuietLabelButton(title: L10n.t("翻译"), systemName: "character.bubble", shortcut: "⌘↩") {
-                    submit(.translate)
+                    submit()
                 }
                 .disabled(isEmpty)
             }
@@ -1046,9 +981,9 @@ private struct ManualInputView: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func submit(_ action: PanelAction) {
+    private func submit() {
         guard !isEmpty else { return }
-        appModel.submitManualInput(text, action: action)
+        appModel.submitManualInput(text)
     }
 }
 

@@ -32,7 +32,7 @@ struct MenuBarView: View {
                     Button {
                         appModel.showHistoryEntry(entry)
                     } label: {
-                        Label(Self.menuTitle(for: entry), systemImage: entry.key.action == .translate ? "character.bubble" : "questionmark.circle")
+                        Label(Self.menuTitle(for: entry), systemImage: "character.bubble")
                     }
                 }
 

@@ -24,11 +24,10 @@ final class TranslationSession {
         runningTask?.cancel()
     }
 
-    /// Runs a translate/explain prompt over the selection. On success, `onFinished`
+    /// Runs a translation prompt over the selection. On success, `onFinished`
     /// receives the transcript (prompt + answer) that follow-up questions replay;
     /// a cancelled run finishes with an empty transcript.
     func run(
-        mode: TranslationMode,
         template: String,
         selectedText: String,
         targetLanguage: TranslationLanguage,
@@ -39,7 +38,6 @@ final class TranslationSession {
         enableStreaming: Bool,
         enableReasoning: Bool = false,
         glossary: [GlossaryEntry],
-        contextHint: String?,
         onNotice: @escaping @MainActor @Sendable (String?) -> Void,
         onActivity: @escaping @MainActor @Sendable (LLMActivity) -> Void,
         onProgress: @escaping @MainActor @Sendable (ChunkProgressSnapshot) -> Void = { _ in },
@@ -47,12 +45,10 @@ final class TranslationSession {
         onFinished: @escaping @MainActor @Sendable (Result<[ConversationMessage], Error>) -> Void
     ) {
         launch(onFinished: onFinished, cancelledValue: []) { [promptRunner] deliver in
-            // Explanations summarize the whole passage; per-chunk runs would
-            // repeat the "one-line gist" step once per chunk, so truncate instead.
             let chunking = TextChunker.chunk(
                 text: selectedText,
                 maxCharacters: maxInputCharacters,
-                splitLongInput: splitLongInput && mode == .translate
+                splitLongInput: splitLongInput
             )
 
             if chunking.wasTruncated {
@@ -63,8 +59,7 @@ final class TranslationSession {
 
             // Matched per chunk, so a long text doesn't send every term with every chunk.
             func glossaryHint(for text: String) -> String? {
-                guard mode == .translate else { return nil }
-                return GlossaryMatcher.hint(for: GlossaryMatcher.matches(
+                GlossaryMatcher.hint(for: GlossaryMatcher.matches(
                     in: text,
                     entries: glossary,
                     targetLanguage: targetLanguage.rawValue
@@ -78,10 +73,8 @@ final class TranslationSession {
                 apiKey: apiKey,
                 enableStreaming: enableStreaming,
                 enableReasoning: enableReasoning,
-                mode: mode,
                 targetLanguage: targetLanguage.promptName,
                 glossaryHints: chunking.chunks.map(glossaryHint),
-                contextHint: contextHint,
                 onActivity: { activity in await deliver { onActivity(activity) } },
                 onProgress: { snapshot in await deliver { onProgress(snapshot) } },
                 onUpdate: { partial in await deliver { onPartialResult(partial) } }
@@ -91,10 +84,8 @@ final class TranslationSession {
             let prompt = promptRunner.transcriptPrompt(
                 template: template,
                 text: wholeText,
-                mode: mode,
                 targetLanguage: targetLanguage.promptName,
-                glossaryHint: glossaryHint(for: wholeText),
-                contextHint: contextHint
+                glossaryHint: glossaryHint(for: wholeText)
             )
             return [
                 ConversationMessage(role: .user, content: prompt),
@@ -108,7 +99,6 @@ final class TranslationSession {
     func runFollowUp(
         question: String,
         history: [ConversationMessage],
-        mode: TranslationMode,
         provider: LLMProvider,
         apiKey: String,
         enableStreaming: Bool,
@@ -125,7 +115,6 @@ final class TranslationSession {
                 apiKey: apiKey,
                 enableStreaming: enableStreaming,
                 enableReasoning: enableReasoning,
-                mode: mode,
                 history: history,
                 onActivity: { activity in await deliver { onActivity(activity) } },
                 onUpdate: { partial in await deliver { onPartialResult(partial) } }

@@ -139,13 +139,7 @@ final class AppModel: ObservableObject {
 
         selectionBubbleController.onTranslate = { [weak self] bubbleFrame in
             Task { @MainActor in
-                self?.openPanelFromSelectionBubble(action: .translate, bubbleFrame: bubbleFrame)
-            }
-        }
-
-        selectionBubbleController.onExplain = { [weak self] bubbleFrame in
-            Task { @MainActor in
-                self?.openPanelFromSelectionBubble(action: .explain, bubbleFrame: bubbleFrame)
+                self?.openPanelFromSelectionBubble(bubbleFrame: bubbleFrame)
             }
         }
 
@@ -233,7 +227,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func openPanelFromSelectionBubble(action: PanelAction, bubbleFrame: NSRect?) {
+    private func openPanelFromSelectionBubble(bubbleFrame: NSRect?) {
         let pending = selectionAutoPopup.pendingResult
         let fallbackText = AccessibilitySelectionHelpers.sanitizeSelectedText(pending.text)
         guard !fallbackText.isEmpty else { return }
@@ -253,7 +247,7 @@ final class AppModel: ObservableObject {
             )
             self.panelState.lookupInput = .bubble
             self.panelState.lookupSource = enriched.source
-            self.run(action: action)
+            self.run()
         }
     }
 
@@ -291,7 +285,7 @@ final class AppModel: ObservableObject {
         presentPanel(selectedText: selectedText, selectionRect: selectionRect)
         panelState.lookupInput = .selection
         panelState.lookupSource = source
-        run(action: .translate)
+        run()
     }
 
     /// Opens the panel with a text box; used when nothing is selected.
@@ -306,13 +300,13 @@ final class AppModel: ObservableObject {
         prewarmActiveProviderConnection()
     }
 
-    func submitManualInput(_ text: String, action: PanelAction) {
+    func submitManualInput(_ text: String) {
         let input = AccessibilitySelectionHelpers.sanitizeSelectedText(text)
         guard !input.isEmpty else { return }
         panelState.selectedText = input
         panelState.inputHint = nil
         panelState.phase = .result
-        run(action: action)
+        run()
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
     }
 
@@ -338,7 +332,7 @@ final class AppModel: ObservableObject {
                 presentPanel(selectedText: text)
                 panelState.lookupInput = .screenshot
                 panelState.lookupSource = source
-                run(action: .translate)
+                run()
             } catch {
                 presentPanel(errorMessage: error.localizedDescription)
                 if case ScreenTextRecognizer.RecognitionError.permissionDenied = error {
@@ -438,7 +432,7 @@ final class AppModel: ObservableObject {
 
     /// `target` overrides the automatic direction for translations. Identical earlier
     /// requests are served from history unless `bypassHistory` is set.
-    func run(action: PanelAction, target: TranslationLanguage? = nil, bypassHistory: Bool = false) {
+    func run(target: TranslationLanguage? = nil, bypassHistory: Bool = false) {
         guard let preflight = preflightForTranslation() else {
             translationSession.cancel(discardCallbacks: true)
             panelState.isLoading = false
@@ -446,34 +440,23 @@ final class AppModel: ObservableObject {
             return
         }
 
-        let targetLanguage: TranslationLanguage
-        switch action {
-        case .translate:
-            targetLanguage = target ?? TranslationDirection.target(
-                for: preflight.selectedText,
-                primary: settingsStore.primaryLanguage,
-                secondary: settingsStore.secondaryLanguage
-            )
-        case .explain:
-            // Explanations are for the reader, so a {{target}} in the explain prompt
-            // always means their primary language.
-            targetLanguage = settingsStore.primaryLanguage
-        }
+        let targetLanguage = target ?? TranslationDirection.target(
+            for: preflight.selectedText,
+            primary: settingsStore.primaryLanguage,
+            secondary: settingsStore.secondaryLanguage
+        )
 
-        let matchedGlossary = action == .translate
-            ? GlossaryMatcher.matches(
-                in: preflight.selectedText,
-                entries: readingMemory.glossary,
-                targetLanguage: targetLanguage.rawValue
-            )
-            : []
-        let glossaryHint = action == .translate ? GlossaryMatcher.hint(for: matchedGlossary) : nil
+        let matchedGlossary = GlossaryMatcher.matches(
+            in: preflight.selectedText,
+            entries: readingMemory.glossary,
+            targetLanguage: targetLanguage.rawValue
+        )
+        let glossaryHint = GlossaryMatcher.hint(for: matchedGlossary)
 
-        panelState.targetLanguage = action == .translate ? targetLanguage : nil
+        panelState.targetLanguage = targetLanguage
         panelState.conversation = []
         panelState.followUps = []
         panelState.isFromHistory = false
-        panelState.lastAction = action
         panelState.lastInputText = preflight.selectedText
         panelState.phase = .result
         panelState.errorMessage = nil
@@ -487,23 +470,10 @@ final class AppModel: ObservableObject {
         panelState.activeModelName = preflight.provider.model.isEmpty ? nil : preflight.provider.model
         panelState.resultText = ""
 
-        let template: String
-        switch action {
-        case .translate:
-            template = settingsStore.translatePromptTemplate
-        case .explain:
-            template = settingsStore.explainPromptTemplate
-        }
-
-        // Only explanations read the surroundings; a translation renders the selection as is.
-        let contextHint = action == .explain
-            ? UnifiedTranslationRequest.contextHint(for: panelState.lookupSource)
-            : nil
-
-        let translateReasoning = action == .translate && settingsStore.enableTranslationReasoning
+        let template = settingsStore.translatePromptTemplate
+        let translateReasoning = settingsStore.enableTranslationReasoning
 
         let historyKey = HistoryCacheKey(
-            action: action,
             targetLanguage: targetLanguage,
             providerID: preflight.provider.id,
             baseURL: preflight.provider.baseURL,
@@ -513,8 +483,7 @@ final class AppModel: ObservableObject {
             maxInputCharacters: settingsStore.maxInputCharacters,
             splitLongInput: settingsStore.splitLongInput,
             glossaryHint: glossaryHint,
-            contextHint: contextHint,
-            temperature: (action == .translate && !translateReasoning) ? preflight.provider.effectiveTranslationTemperature : nil,
+            temperature: translateReasoning ? nil : preflight.provider.effectiveTranslationTemperature,
             reasoningEnabled: translateReasoning ? true : nil
         )
 
@@ -522,8 +491,7 @@ final class AppModel: ObservableObject {
             sessionID: panelState.lookupSessionID,
             input: panelState.lookupInput,
             source: panelState.lookupSource ?? LookupSource(),
-            action: action,
-            targetLanguage: action == .translate ? targetLanguage : nil,
+            targetLanguage: targetLanguage,
             sourceText: preflight.selectedText
         )
 
@@ -543,7 +511,6 @@ final class AppModel: ObservableObject {
         var didRefitThisRun = false
 
         translationSession.run(
-            mode: action.translationMode,
             template: template,
             selectedText: preflight.selectedText,
             targetLanguage: targetLanguage,
@@ -554,7 +521,6 @@ final class AppModel: ObservableObject {
             enableStreaming: settingsStore.enableStreaming,
             enableReasoning: translateReasoning,
             glossary: readingMemory.glossary,
-            contextHint: contextHint,
             onNotice: { [weak self] notice in
                 self?.panelState.noticeMessage = notice
             },
@@ -611,8 +577,7 @@ final class AppModel: ObservableObject {
         var sessionID: UUID
         var input: LookupInput
         var source: LookupSource
-        var action: PanelAction
-        var targetLanguage: TranslationLanguage?
+        var targetLanguage: TranslationLanguage
         var sourceText: String
     }
 
@@ -622,11 +587,11 @@ final class AppModel: ObservableObject {
         let record = LookupRecord(
             date: Date(),
             sessionID: lookup.sessionID,
-            action: lookup.action.rawValue,
+            action: "translate",
             input: lookup.input,
             sourceText: lookup.sourceText,
             resultText: resultText,
-            targetLanguage: lookup.targetLanguage?.rawValue,
+            targetLanguage: lookup.targetLanguage.rawValue,
             source: lookup.source
         )
         readingMemory.append(record)
@@ -652,8 +617,7 @@ final class AppModel: ObservableObject {
 
     /// A finished translation of a short term can be starred into the glossary.
     var canStarResult: Bool {
-        guard panelState.lastAction == .translate,
-              panelState.targetLanguage != nil,
+        guard panelState.targetLanguage != nil,
               !panelState.isLoading,
               panelState.errorMessage?.isEmpty ?? true,
               !panelState.resultText.isEmpty,
@@ -713,15 +677,15 @@ final class AppModel: ObservableObject {
     }
 
     func retryLastAction() {
-        guard let action = panelState.lastAction, let input = panelState.lastInputText else { return }
+        guard let input = panelState.lastInputText else { return }
         panelState.selectedText = input
-        run(action: action, target: panelState.targetLanguage)
+        run(target: panelState.targetLanguage)
     }
 
     /// Request a fresh answer for a result restored from history.
     func regenerate() {
-        guard let action = panelState.lastAction else { return }
-        run(action: action, target: panelState.targetLanguage, bypassHistory: true)
+        guard panelState.lastInputText != nil else { return }
+        run(target: panelState.targetLanguage, bypassHistory: true)
     }
 
     func showHistoryEntry(_ entry: HistoryEntry) {
@@ -734,9 +698,8 @@ final class AppModel: ObservableObject {
     }
 
     private func apply(_ entry: HistoryEntry) {
-        panelState.lastAction = entry.key.action
         panelState.lastInputText = entry.sourceText
-        panelState.targetLanguage = entry.key.action == .translate ? entry.key.targetLanguage : nil
+        panelState.targetLanguage = entry.key.targetLanguage
         panelState.phase = .result
         panelState.errorMessage = nil
         panelState.noticeMessage = nil
@@ -753,22 +716,15 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
     }
 
-    /// Switch between translate and explain on the same selection.
-    func switchAction(to action: PanelAction) {
-        guard action != panelState.lastAction || panelState.errorMessage != nil else { return }
-        run(action: action)
-    }
-
     func retranslate(to target: TranslationLanguage) {
         guard target != panelState.targetLanguage else { return }
-        run(action: .translate, target: target)
+        run(target: target)
     }
 
     @discardableResult
     func askFollowUp(_ rawQuestion: String) -> Bool {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, panelState.canAskFollowUp,
-              let action = panelState.lastAction else { return false }
+        guard !question.isEmpty, panelState.canAskFollowUp else { return false }
 
         guard let provider = settingsStore.selectedProvider else { return false }
         let apiKey = settingsStore.apiKey(for: provider.id).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -786,11 +742,10 @@ final class AppModel: ObservableObject {
         translationSession.runFollowUp(
             question: question,
             history: history,
-            mode: action.translationMode,
             provider: provider,
             apiKey: apiKey,
             enableStreaming: settingsStore.enableStreaming,
-            enableReasoning: action == .translate && settingsStore.enableTranslationReasoning,
+            enableReasoning: settingsStore.enableTranslationReasoning,
             onActivity: { [weak self] activity in
                 self?.panelState.activity = activity
             },

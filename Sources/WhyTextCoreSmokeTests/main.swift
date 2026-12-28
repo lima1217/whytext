@@ -710,7 +710,7 @@ enum WhyTextCoreSmokeTests {
         expect(moat.contains("**来源**：Make Something Heavy — https://example.com/heavy"), "title and web address")
         expect(moat.contains("**来源**：Zero to One.pdf"), "local documents show the file name only")
         expect(moat.contains("> It largely wipes out **moat**s and the middle."), "the looked-up text is bolded in its sentence")
-        expect(moat.contains("## 2025-10-20 · 解释"), "records without an app omit it from the heading")
+        expect(moat.contains("## 2025-10-20\n"), "legacy non-translate records without an app omit action and app from the heading")
         expect(moat.range(of: "2025-11-04")!.lowerBound < moat.range(of: "## 2025-10-20")!.lowerBound, "newest first")
 
         expect(Set(files.keys.filter { $0.hasPrefix("日志/") }) == ["日志/2025-10.md", "日志/2025-11.md"], "one log per month")

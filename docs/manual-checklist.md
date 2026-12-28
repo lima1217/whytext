@@ -29,7 +29,7 @@ Run through applicable items before installing a local build into `/Applications
 
 - Change 母语 / 第二语言 and verify automatic translation-direction routing in the panel follows.
 - Adjust 文字大小 and verify both the inline typography sample and `MarkdownRenderer` result text resize proportionally.
-- Expand 提示词 (collapsed `DisclosureGroup` by default with 默认 / 已自定义 summary): switch between 翻译提示词 and 解释提示词, edit both, and run 恢复默认… (requires modal confirmation). Delete `{{text}}` from a template: inline validation shows 缺少 `{{text}}`, 插入 `{{text}}` appears, the sidebar alert dot lights on 翻译, and reopening 翻译 auto-expands 提示词 on the invalid template.
+- Expand 提示词 (collapsed `DisclosureGroup` by default with 默认 / 已自定义 summary): edit the translation prompt template and run 恢复默认… (requires modal confirmation). Delete `{{text}}` from the template: inline validation shows 缺少 `{{text}}`, 插入 `{{text}}` appears, the sidebar alert dot lights on 翻译, and reopening 翻译 auto-expands 提示词.
 - Expand 长文本与传输 (collapsed by default with streaming/limit summary): toggling 流式输出译文, 超长文本自动分段翻译, and 单次字符上限 updates the collapsed header summary and persists.
 
 ### 服务商
@@ -47,19 +47,18 @@ Run through applicable items before installing a local build into `/Applications
 ## Selection HUD (Bubble)
 
 - Both the selection HUD and floating panel use opaque warm-neutral surfaces (no `NSVisualEffectView` vibrancy): drag or position them over high-contrast colorful windows and confirm zero bleed-through.
-- Select text: the selection HUD renders as a rounded capsule with labeled 翻译 and 解释 actions (monochrome outline glyphs) sized cleanly for every locale without truncation.
+- Select text: the selection HUD renders as a rounded capsule with a labeled 翻译 action (monochrome outline glyph) sized cleanly for every locale without truncation.
 - Confirm the HUD anchors to the Accessibility selection bounds (`AXBoundsForRangeParameterizedAttribute`) when exposed by the host app, falling back to pointer coordinates otherwise. It auto-dismisses on timeout, and pointer hover pauses the timer.
-- Click 翻译 to open the panel in translate mode; click 解释 to open in explain mode using the explain prompt.
+- Click 翻译 to open the panel and translate the selection.
 - Morph transition: the floating `NSPanel` expands smoothly from the HUD's frame into its anchored position below the selection while the HUD cross-fades out—no discrete frame jumps.
 - Trigger the HUD, let fade-out begin (click elsewhere), and immediately select again: the new HUD cancels dismissal, fades back in, and stays visible.
 
 ## Floating Result Panel (`NSPanel`)
 
 - Select text in a native AppKit text view (e.g., TextEdit) and trigger the hotkey; repeat in a browser (WebKit/Chromium).
-- Title bar displays the 翻译 / 解释 segmented control, target-language chip, and loading/error status badges. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
+- Title bar displays the target-language chip and loading/error status badges. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
 - Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
 - Override target language from the chip and confirm immediate re-request.
-- Toggle 翻译 / 解释 and confirm rerun against the same selection.
 - Expand 原文 and confirm the panel grows smoothly; collapse it back.
 - Submit a multi-turn follow-up question (`Return` sends, `Esc` dismisses); confirm the answer retains prior turns as conversation context and Copy includes follow-up output.
 - Verify the Copy button writes rich text (RTF/HTML preserving bold, headings, lists) into Notes/Pages with a plain-text pasteboard fallback.
@@ -80,23 +79,23 @@ Run through applicable items before installing a local build into `/Applications
 
 ## Other Entry Points
 
-- With an empty selection, press the hotkey (or choose 输入文字翻译 in the status-bar menu): the panel focuses an empty input editor. Type text, `⌘↩` translates, 解释 explains, `Esc` dismisses.
+- With an empty selection, press the hotkey (or choose 输入文字翻译 in the status-bar menu): the panel focuses an empty input editor. Type text, `⌘↩` translates, `Esc` dismisses.
 - Without Accessibility permission, the input view surfaces the 未授权 advisory and 打开系统设置 deep-links to System Settings.
 - Trigger 截图翻译 from the status-bar menu (or dedicated hotkey): on first use without Screen Recording TCC grant, the panel offers 打开系统设置. Once granted and relaunched, drag a screen region to run on-device Vision OCR and translate; `Esc` cancels without opening the panel.
 - Open 最近 in the status-bar menu (entries preview `source → result`), reopen an entry, and confirm follow-up works. Clear history and confirm the submenu disappears.
 - In the status-bar menu, toggle 显示操作气泡 and 翻译推理模式 (verify reasoning mode bypasses standard-mode cache keys), confirm the top-level row reads `服务商：<name>` without model noise, and open the 服务商 submenu to verify model names, quick switching, and 管理服务商. Confirm the Accessibility warning row disappears once granted.
-- Disable 保存最近的翻译和解释 under 阅读记忆: existing cache entries remain (已保存 N 条 and 清除记录 stay visible), and repeated lookups bypass cache.
+- Disable 保存最近的翻译 under 阅读记忆: existing cache entries remain (已保存 N 条 and 清除记录 stay visible), and repeated lookups bypass cache.
 
 ## Reading Memory & Termbase
 
 - Translate a word in TextEdit and another in Safari; open 设置 → 阅读记忆 and confirm the lookup count increments by 2.
 - Run 导出到文件夹…: choose a parent directory, confirm Finder reveals `WhyText 阅读记忆` containing `README.md`, `词条/`, and `日志/`. Safari entries record page title and URL; TextEdit entries record window title.
-- Look up the same term in a fresh panel session: notice bar shows 第 2 次查这个词. Switching 翻译/解释 within the same session does not double-count.
+- Look up the same term in a fresh panel session: notice bar shows 第 2 次查这个词. Switching the target language within the same session does not double-count.
 - Re-export into the same parent directory: atomic replace succeeds via the `.whytext-export` sentinel. Create an unrelated folder named `WhyText 阅读记忆` elsewhere and attempt export: refused without modifying user files.
 - Disable 记录查过的词和段落, run a lookup, and confirm the count stays constant. 清除阅读记忆… requires modal confirmation (title includes entry count) and resets the count to 0.
 - Manual input (输入文字翻译) and 截图翻译 record only `appName` as provenance.
 - Host-sentence capture: select a word mid-sentence and export. In TextEdit and Notes, the term file quotes the host sentence with the target term bolded; in Preview PDFs, line-wrapped sentences join cleanly across hard line breaks. Record capture status for Safari, Chrome, and one Electron app (VS Code or Slack).
-- Glossary (termbase): translate a single short term (e.g., `moat`). A star toggle appears beside Pin (hidden for explain mode, long passages, and in-flight requests). Star it and confirm 设置 → 阅读记忆 → 术语表 lists it with the first output line as the locked rendering.
+- Glossary (termbase): translate a single short term (e.g., `moat`). A star toggle appears beside Pin (hidden for long passages and in-flight requests). Star it and confirm 设置 → 阅读记忆 → 术语表 lists it with the first output line as the locked rendering.
 - Translate a sentence containing that term: output honors the locked glossary rendering. Edit the rendering in Settings and re-translate the same sentence: cache key invalidates (no 来自最近记录) and output adopts the new rendering. Unstar and re-translate: cache invalidates again.
 - With multiple glossary entries: 导出 / 清除 sit above the termbase list; entries sort naturally (case-insensitive, numeric order); search filters by source term or rendering, showing 没有匹配的术语 on zero matches.
 - Export with a glossary entry: `术语表.md` includes it and the term file frontmatter sets `in_glossary: true`. 清除阅读记忆… empties both lookup logs and the termbase.

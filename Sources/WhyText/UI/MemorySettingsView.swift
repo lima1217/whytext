@@ -25,7 +25,7 @@ struct MemorySettingsView: View {
         Section(L10n.t("最近记录")) {
             Toggle(isOn: $appModel.settingsStore.saveHistory) {
                 SettingsRowLabel(
-                    L10n.t("保存最近的翻译和解释"),
+                    L10n.t("保存最近的翻译"),
                     subtitle: L10n.t("在菜单栏的「最近」里重新打开，相同原文直接复用结果。")
                 )
             }

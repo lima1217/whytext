@@ -1,11 +1,6 @@
 import Foundation
 import WhyTextCore
 
-enum TranslationMode: String, Codable {
-    case translate
-    case explain
-}
-
 enum TranslationErrorCode: String, Codable {
     case unauthorized
     case rateLimited
@@ -32,7 +27,7 @@ struct ConversationMessage: Codable, Equatable {
 struct RenderedPromptMessages: Equatable {
     /// Task instructions and constraints (`system` in Chat Completions, `instructions` in Responses).
     var instructions: String?
-    /// Untrusted input payload for the `user` turn (source text plus optional `<context>`).
+    /// Untrusted input payload for the `user` turn (wrapped source text).
     var userContent: String
 }
 
@@ -41,38 +36,22 @@ struct UnifiedTranslationRequest {
     var sourceText: String
     var sourceLanguage: String
     var targetLanguage: String
-    var mode: TranslationMode
     var promptTemplate: String
     var stream: Bool
     var includeStructureHint: Bool = true
-    /// Ask the provider to run server-side web search when it supports it.
-    var enableWebSearch: Bool = false
     /// Enable model reasoning/thinking for translation requests.
     var enableReasoning: Bool = false
     /// Earlier turns sent before this request's prompt (follow-up questions).
     var history: [ConversationMessage] = []
     /// Glossary terms this text uses and the renderings to keep (`GlossaryMatcher.hint`).
     var glossaryHint: String?
-    /// Where the selection was read (`contextHint(for:)`), so a short selection is
-    /// explained as it is used there.
-    var contextHint: String?
-
-    /// The default explain prompt's search sentence. Providers without
-    /// server-side search get it stripped so the model never pretends to search.
-    static let webSearchInstruction = "遇到生僻专名、专业术语或时效背景事实时，先经网络检索核实再释义；检索后仍无法确证的，明确标明存疑。"
 
     /// Splits instructions and untrusted input so system instructions cannot be
     /// mistaken for source text (or hijacked by text inside the selection).
-    func renderedMessages(supportsWebSearch: Bool) -> RenderedPromptMessages {
-        // Substitute {{target}} and strip unsupported web search instructions on the
-        // template alone, so literal occurrences inside `sourceText` are never mutated.
-        var template = promptTemplate.replacingOccurrences(of: "{{target}}", with: targetLanguage)
-        if !(supportsWebSearch && enableWebSearch) {
-            template = template
-                .replacingOccurrences(of: Self.webSearchInstruction + "\n\n", with: "")
-                .replacingOccurrences(of: Self.webSearchInstruction, with: "")
-        }
-
+    func renderedMessages() -> RenderedPromptMessages {
+        // Substitute {{target}} on the template alone, so literal occurrences
+        // inside `sourceText` are never mutated.
+        let template = promptTemplate.replacingOccurrences(of: "{{target}}", with: targetLanguage)
         let trimmedTemplate = template.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Bare passthrough (follow-up questions, connectivity probes): send raw user text.
@@ -82,24 +61,18 @@ struct UnifiedTranslationRequest {
                 includeStructureHint && MarkdownLinkUtils.containsMarkdownLinks(sourceText) ? Self.linkPreservationHint : nil,
                 glossaryHint,
             ].compactMap { $0 }
-            let userParts = [contextHint, sourceText].compactMap { $0 }
             return RenderedPromptMessages(
                 instructions: instructionParts.isEmpty ? nil : instructionParts.joined(separator: "\n\n"),
-                userContent: userParts.joined(separator: "\n\n")
+                userContent: sourceText
             )
         }
 
-        let defaultTag = mode == .explain ? "text" : "source_text"
-        let split = Self.splitTemplate(trimmedTemplate, defaultTag: defaultTag, hasContextHint: contextHint != nil)
+        let split = Self.splitTemplate(trimmedTemplate, defaultTag: "source_text")
         let safeTag = Self.nonCollidingTag(preferred: split.tag, avoidingIn: sourceText)
 
         var instructionsText = split.instructions
-        var adjustedContextHint = contextHint
         if safeTag != split.tag {
             instructionsText = instructionsText
-                .replacingOccurrences(of: "<\(split.tag)>", with: "<\(safeTag)>")
-                .replacingOccurrences(of: "</\(split.tag)>", with: "</\(safeTag)>")
-            adjustedContextHint = adjustedContextHint?
                 .replacingOccurrences(of: "<\(split.tag)>", with: "<\(safeTag)>")
                 .replacingOccurrences(of: "</\(split.tag)>", with: "</\(safeTag)>")
         }
@@ -122,26 +95,11 @@ struct UnifiedTranslationRequest {
         }
 
         let wrappedSource = "<\(safeTag)>\n\(sourceText)\n</\(safeTag)>"
-        let userParts = [adjustedContextHint, wrappedSource].compactMap { $0 }
 
         return RenderedPromptMessages(
             instructions: instructionParts.isEmpty ? nil : instructionParts.joined(separator: "\n\n"),
-            userContent: userParts.joined(separator: "\n\n")
+            userContent: wrappedSource
         )
-    }
-
-    /// The document title and host sentence of a selection; nil when neither was captured.
-    static func contextHint(for source: LookupSource?) -> String? {
-        var lines: [String] = []
-        if let title = source?.windowTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-            lines.append("来源文档：\(escapeClosingTag("context", in: title))")
-        }
-        if let sentence = source?.sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty {
-            lines.append("宿主句：\(escapeClosingTag("context", in: sentence))")
-        }
-        guard !lines.isEmpty else { return nil }
-        return (["<context>（以下为消歧上下文，仅用于判定词义与语境；释义目标仍是 <text> 中的选中片段）"]
-            + lines + ["</context>"]).joined(separator: "\n")
     }
 
     static func hasMultipleParagraphs(_ text: String) -> Bool {
@@ -168,11 +126,11 @@ struct UnifiedTranslationRequest {
     )
 
     private static let trailingSourceMarkerRegex = try! NSRegularExpression(
-        pattern: #"^(?:#{1,6}\s+)?(?:source\s*text|text|input|原文|待翻译文本|待解释文本)\s*[:：]?\s*$"#,
+        pattern: #"^(?:#{1,6}\s+)?(?:source\s*text|text|input|原文|待翻译文本)\s*[:：]?\s*$"#,
         options: [.caseInsensitive]
     )
 
-    private static func splitTemplate(_ template: String, defaultTag: String, hasContextHint: Bool) -> TemplateSplit {
+    private static func splitTemplate(_ template: String, defaultTag: String) -> TemplateSplit {
         let fullRange = NSRange(template.startIndex..<template.endIndex, in: template)
 
         // 1. Explicit XML-wrapped placeholder: <tag>\n{{text}}\n</tag>
@@ -191,7 +149,7 @@ struct UnifiedTranslationRequest {
             }
         }
 
-        let tag = hasContextHint ? "text" : defaultTag
+        let tag = defaultTag
 
         // 2. Trailing {{text}} (e.g. "...\n\n## Source Text\n{{text}}" or "...\n\n{{text}}")
         if template.hasSuffix("{{text}}"),
@@ -252,10 +210,6 @@ struct UnifiedTranslationRequest {
         return candidate
     }
 
-    private static func escapeClosingTag(_ tag: String, in text: String) -> String {
-        text.replacingOccurrences(of: "</\(tag)>", with: "<\\/\(tag)>", options: .caseInsensitive)
-    }
-
     private static let structureHint = "保持原文段落结构（1:1 段落对齐）：按原分段逐段对应输出，段间以空行分隔，保留原有段落边界。"
     private static let linkPreservationHint = "保留原文中的 Markdown 行内链接 `[锚文本](URL)`：仅译锚文本并自然融入译文语法，原样保留目标 URL。"
 }
@@ -265,7 +219,6 @@ struct UnifiedTranslationResponse {
     var sourceText: String
     var sourceLanguage: String
     var targetLanguage: String
-    var mode: TranslationMode
     var translatedText: String
     var errorCode: TranslationErrorCode?
 }
@@ -351,7 +304,6 @@ final class LLMClient: @unchecked Sendable {
             sourceText: prompt,
             sourceLanguage: "auto",
             targetLanguage: "auto",
-            mode: .translate,
             promptTemplate: "{{text}}",
             stream: false,
             includeStructureHint: false
@@ -412,7 +364,6 @@ final class LLMClient: @unchecked Sendable {
                 sourceText: request.sourceText,
                 sourceLanguage: request.sourceLanguage,
                 targetLanguage: request.targetLanguage,
-                mode: request.mode,
                 translatedText: trimmed,
                 errorCode: nil
             )
@@ -436,7 +387,6 @@ final class LLMClient: @unchecked Sendable {
             sourceText: prompt,
             sourceLanguage: "auto",
             targetLanguage: "auto",
-            mode: .translate,
             promptTemplate: "{{text}}",
             stream: true,
             includeStructureHint: false
@@ -556,8 +506,8 @@ final class LLMClient: @unchecked Sendable {
     private static let transientStatusCodes: Set<Int> = [502, 503, 504]
 
     private func parameterCompatibilityKey(_ provider: LLMProvider, request: UnifiedTranslationRequest) -> String {
-        let useReasoning = request.mode == .explain || request.enableReasoning
-        return "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)|\(request.mode.rawValue)|\(useReasoning ? "reasoning" : "standard")"
+        let useReasoning = request.enableReasoning
+        return "\(provider.apiMode)|\(provider.baseURL)|\(provider.model)|\(useReasoning ? "reasoning" : "standard")"
     }
 
     private func usesMinimalParameters(_ key: String) -> Bool {
@@ -599,10 +549,10 @@ final class LLMClient: @unchecked Sendable {
         let configuration = URLSessionConfiguration.default
         // Fail fast when offline instead of silently waiting out the resource timeout.
         configuration.waitsForConnectivity = false
-        // Per-packet idle limit; reasoning or search can stall the stream for a while.
+        // Per-packet idle limit; reasoning can stall the stream for a while.
         configuration.timeoutIntervalForRequest = 90
-        // Whole-response cap, streaming included. Explain runs high-effort
-        // reasoning plus web search and can legitimately take several minutes.
+        // Whole-response cap, streaming included. Reasoning mode on long passages
+        // can legitimately take several minutes.
         configuration.timeoutIntervalForResource = 300
         configuration.httpMaximumConnectionsPerHost = 4
         return URLSession(configuration: configuration)
@@ -793,7 +743,7 @@ private enum ProviderAdapter {
                 )
                 return try JSONEncoder().encode(body)
             case .responses:
-                let payload = Self.responsesPayload(for: request, supportsWebSearch: false)
+                let payload = Self.responsesPayload(for: request)
                 let body = ResponsesRequest(
                     model: request.model,
                     instructions: payload.instructions,
@@ -804,7 +754,7 @@ private enum ProviderAdapter {
             }
         }
 
-        let useReasoning = request.mode == .explain || request.enableReasoning
+        let useReasoning = request.enableReasoning
 
         switch self {
         case .chatCompletions:
@@ -815,20 +765,15 @@ private enum ProviderAdapter {
             let thinking: ThinkingConfig? = supportsThinking
                 ? ThinkingConfig(type: useReasoning ? "enabled" : "disabled")
                 : nil
-            let reasoningEffort: String? = (!supportsThinking && request.mode == .translate && request.enableReasoning)
+            let reasoningEffort: String? = (!supportsThinking && useReasoning)
                 ? "high"
                 : nil
             // DeepSeek's sharper distribution prefers higher translation temperature
             // (default 1.0) while non-DeepSeek endpoints default to 0.5; thinking or
             // reasoning mode ignores/rejects temperature, so omit it there.
-            let temperature: Double?
-            if thinking?.type == "enabled" || reasoningEffort != nil {
-                temperature = nil
-            } else if request.mode == .translate {
-                temperature = provider.effectiveTranslationTemperature
-            } else {
-                temperature = LLMProvider.defaultStandardTranslationTemperature
-            }
+            let temperature: Double? = (thinking?.type == "enabled" || reasoningEffort != nil)
+                ? nil
+                : provider.effectiveTranslationTemperature
             let body = ChatCompletionsRequest(
                 model: request.model,
                 messages: Self.chatMessages(for: request),
@@ -841,28 +786,27 @@ private enum ProviderAdapter {
         case .responses:
             // Standard translation is latency-sensitive and needs no reasoning; apply the
             // provider's translation temperature (default 1.0 for DeepSeek, 0.5
-            // otherwise). Reasoning mode (explain or reasoning-enabled translate) uses
-            // high reasoning effort, where OpenAI rejects `temperature`, so leave it unset.
+            // otherwise). Reasoning mode uses high reasoning effort, where OpenAI
+            // rejects `temperature`, so leave it unset.
             let effort = useReasoning ? "high" : "none"
-            let temperature: Double? = (!useReasoning && request.mode == .translate)
-                ? provider.effectiveTranslationTemperature
-                : nil
-            let payload = Self.responsesPayload(for: request, supportsWebSearch: true)
+            let temperature: Double? = useReasoning
+                ? nil
+                : provider.effectiveTranslationTemperature
+            let payload = Self.responsesPayload(for: request)
             let body = ResponsesRequest(
                 model: request.model,
                 instructions: payload.instructions,
                 input: payload.input,
                 temperature: temperature,
                 stream: stream,
-                reasoning: ReasoningConfig(effort: effort),
-                tools: request.enableWebSearch ? [ResponsesTool(type: "web_search")] : nil
+                reasoning: ReasoningConfig(effort: effort)
             )
             return try JSONEncoder().encode(body)
         }
     }
 
     private static func chatMessages(for request: UnifiedTranslationRequest) -> [ChatMessage] {
-        let rendered = request.renderedMessages(supportsWebSearch: false)
+        let rendered = request.renderedMessages()
         var messages: [ChatMessage] = []
         if let instructions = rendered.instructions {
             messages.append(ChatMessage(role: "system", content: instructions))
@@ -873,10 +817,9 @@ private enum ProviderAdapter {
     }
 
     private static func responsesPayload(
-        for request: UnifiedTranslationRequest,
-        supportsWebSearch: Bool
+        for request: UnifiedTranslationRequest
     ) -> (instructions: String?, input: ResponsesInput) {
-        let rendered = request.renderedMessages(supportsWebSearch: supportsWebSearch)
+        let rendered = request.renderedMessages()
         guard !request.history.isEmpty else {
             return (rendered.instructions, .text(rendered.userContent))
         }
@@ -1003,11 +946,6 @@ private struct ResponsesRequest: Encodable {
     var temperature: Double?
     var stream: Bool?
     var reasoning: ReasoningConfig?
-    var tools: [ResponsesTool]?
-}
-
-private struct ResponsesTool: Encodable {
-    var type: String
 }
 
 private func readAll(bytes: URLSession.AsyncBytes, upTo limit: Int) async throws -> Data {

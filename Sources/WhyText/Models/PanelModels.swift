@@ -32,10 +32,9 @@ struct PanelState: Equatable {
     /// Provider and model used for the current request (shown as subtle scent).
     var activeProviderName: String?
     var activeModelName: String?
-    var lastAction: PanelAction?
     var lastInputText: String?
     var phase: PanelPhase = .choose
-    /// Language the current translation targets; nil for explanations.
+    /// Language the current translation targets.
     var targetLanguage: TranslationLanguage?
     /// Prompt and answers replayed as context for the next follow-up question.
     /// Empty until the first answer completes.
@@ -66,64 +65,4 @@ enum PanelPhase: String, Codable, Equatable {
     /// Nothing was selected: the user types or pastes text instead.
     case input
     case result
-}
-
-enum PanelAction: String, Codable, CaseIterable {
-    case translate
-    case explain
-
-    var displayName: String {
-        switch self {
-        case .translate:
-            L10n.t("翻译")
-        case .explain:
-            L10n.t("解释")
-        }
-    }
-
-    // Whole phrases per action: "正在翻译" can't be built from "翻译" in every language.
-
-    var inProgressTitle: String {
-        switch self {
-        case .translate: L10n.t("翻译中")
-        case .explain: L10n.t("解释中")
-        }
-    }
-
-    var inProgressAccessibilityLabel: String {
-        switch self {
-        case .translate: L10n.t("正在翻译")
-        case .explain: L10n.t("正在解释")
-        }
-    }
-
-    var failedTitle: String {
-        switch self {
-        case .translate: L10n.t("翻译失败")
-        case .explain: L10n.t("解释失败")
-        }
-    }
-
-    var resultTitle: String {
-        switch self {
-        case .translate: L10n.t("翻译结果")
-        case .explain: L10n.t("解释结果")
-        }
-    }
-
-    var windowTitle: String {
-        switch self {
-        case .translate: L10n.t("翻译窗口")
-        case .explain: L10n.t("解释窗口")
-        }
-    }
-
-    var translationMode: TranslationMode {
-        switch self {
-        case .translate:
-            .translate
-        case .explain:
-            .explain
-        }
-    }
 }

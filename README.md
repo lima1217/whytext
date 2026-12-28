@@ -5,7 +5,7 @@
 <h1 align="center">WhyText</h1>
 
 <p align="center">
-  <strong>Select text anywhere on macOS, press a shortcut, and get a translation or explanation from the LLM of your choice.</strong>
+  <strong>Select text anywhere on macOS, press a shortcut, and get a translation from the LLM of your choice.</strong>
 </p>
 
 <p align="center">
@@ -41,14 +41,14 @@ WhyText is a lightweight menu bar app for macOS. It reads the text you have sele
 ### Input
 
 - **Global hotkey** (default `⌥ Space`) translates the current selection in any app.
-- **Selection bubble** (optional) appears next to selected text with *Translate* and *Explain* actions.
+- **Selection bubble** (optional) appears next to selected text with a *Translate* action.
 - **Manual input**: with nothing selected (or via **Translate Typed Text…** in the menu bar), a text box opens so you can type or paste.
 - **Screenshot translation**: drag out a screen region; its text is recognized on-device (OCR) and translated. Can have its own shortcut.
 
 ### Translation
 
 - **Automatic direction**: text in your primary language goes to your second language, everything else to your primary language. Override it in Settings or per result.
-- **Translate or explain**: switch modes, view the source text, and ask follow-up questions in the result panel.
+- **Source text & follow-ups**: expand the source text and ask follow-up questions in the result panel.
 - **Streaming output** when the provider supports it, with automatic fallback to non-streaming.
 - **Long input**: translations over 4,000 characters are split into chunks and requested in parallel (up to 3 at once), displayed in order.
 - **Recent results** can be reopened from the menu bar. Identical requests reuse the stored result instead of calling the provider again.
@@ -58,7 +58,7 @@ WhyText is a lightweight menu bar app for macOS. It reads the text you have sele
 ### Customization
 
 - **Multiple provider profiles**, each with its own Base URL, model, and API format (`Chat Completions` or `Responses`).
-- **Prompt templates** for translate and explain, with `{{text}}` (source) and `{{target}}` (target language) placeholders.
+- **Prompt template** with `{{text}}` (source) and `{{target}}` (target language) placeholders.
 - **Interface languages**: Simplified Chinese, Traditional Chinese, English, Japanese, Korean, or follow the system.
 - **Panel behavior**: opens beside the selection without covering it, and the app you're reading keeps its focus. Closes on an outside click, or pin it to keep it open. One-click copy as rich text with a plain-text fallback.
 - **Launch at login** and **one-click in-app updates**.
@@ -117,7 +117,7 @@ Settings are grouped into pages in the sidebar of the Settings window:
 | Shortcuts | Hotkeys for translating the selection and for screenshot translation; the optional selection bubble. |
 | Translation Direction | Primary and second language for automatic direction; result panel text size. |
 | Providers | Provider profiles (Base URL, model, API format, API key) and a connectivity check. |
-| Prompts | Translate and explain templates. Each must contain `{{text}}`. The hotkey runs *translate*; the bubble's question-mark action runs *explain*. |
+| Prompts | Translation prompt template. Must contain `{{text}}`. |
 | Reading Memory | Turn recording on or off, edit or remove glossary entries, export to a Markdown folder, or clear it. |
 | Permissions | Accessibility status and selection-reading diagnostics. |
 | Updates | Daily update checks and one-click install. |

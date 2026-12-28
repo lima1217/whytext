@@ -98,7 +98,7 @@ struct GeneralSettingsView: View {
             Toggle(isOn: $appModel.settingsStore.autoPopupOnSelection) {
                 SettingsRowLabel(
                     L10n.t("选中文本后显示操作气泡"),
-                    subtitle: L10n.t("拖选或双击文字后在旁边弹出翻译和解释按钮。")
+                    subtitle: L10n.t("拖选或双击文字后在旁边弹出翻译按钮。")
                 )
             }
             .toggleStyle(.switch)

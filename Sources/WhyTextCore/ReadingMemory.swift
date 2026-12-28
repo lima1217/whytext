@@ -34,19 +34,19 @@ public struct LookupSource: Codable, Equatable, Sendable {
     }
 }
 
-/// One finished translation or explanation, kept so reading leaves something behind.
+/// One finished translation, kept so reading leaves something behind.
 public struct LookupRecord: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var date: Date
-    /// One panel opening. Switching translate/explain or the target language in the
-    /// same panel records again under the same session, but counts as one lookup.
+    /// One panel opening. Switching the target language in the same panel
+    /// records again under the same session, but counts as one lookup.
     public var sessionID: UUID
-    /// `PanelAction.rawValue`: "translate" or "explain".
+    /// Lookup action kind; always `"translate"` for new records (preserved for log compatibility).
     public var action: String
     public var input: LookupInput
     public var sourceText: String
     public var resultText: String
-    /// `TranslationLanguage.rawValue`; nil for explanations.
+    /// `TranslationLanguage.rawValue`.
     public var targetLanguage: String?
     public var source: LookupSource
     /// Short selections only; groups repeat lookups of the same word or phrase.

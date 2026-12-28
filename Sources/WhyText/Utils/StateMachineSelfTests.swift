@@ -68,7 +68,6 @@ public enum StateMachineSelfTests {
 
         let stopResult: Result<[ConversationMessage], Error> = await withCheckedContinuation { continuation in
             stopSession.run(
-                mode: .translate,
                 template: "{{text}}",
                 selectedText: "hello",
                 targetLanguage: .english,
@@ -78,7 +77,6 @@ public enum StateMachineSelfTests {
                 splitLongInput: false,
                 enableStreaming: false,
                 glossary: [],
-                contextHint: nil,
                 onNotice: { _ in },
                 onActivity: { _ in },
                 onPartialResult: { _ in },
@@ -104,7 +102,6 @@ public enum StateMachineSelfTests {
 
         var callbackFired = false
         discardSession.run(
-            mode: .translate,
             template: "{{text}}",
             selectedText: "hello",
             targetLanguage: .english,
@@ -114,7 +111,6 @@ public enum StateMachineSelfTests {
             splitLongInput: false,
             enableStreaming: false,
             glossary: [],
-            contextHint: nil,
             onNotice: { _ in callbackFired = true },
             onActivity: { _ in callbackFired = true },
             onPartialResult: { _ in callbackFired = true },
@@ -167,7 +163,7 @@ public enum StateMachineSelfTests {
             provider: provider,
             apiKey: "sk-test",
             enableStreaming: true,
-            mode: .explain,
+            enableReasoning: true,
             onActivity: { activity in
                 log.append("activity:\(activity)")
             },
@@ -335,13 +331,12 @@ public enum StateMachineSelfTests {
             sourceText: singleSentence,
             sourceLanguage: "auto",
             targetLanguage: "简体中文",
-            mode: .translate,
             promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
             stream: false,
             includeStructureHint: true,
             glossaryHint: "术语表强约束（全篇严格沿用以下指定译名）：\n- dopamine → 多巴胺"
         )
-        let renderedSingle = translateRequest.renderedMessages(supportsWebSearch: false)
+        let renderedSingle = translateRequest.renderedMessages()
         expect(renderedSingle.instructions?.hasPrefix("将 `<source_text>` 中的英文译为") == true, "translate instructions must start with static system prompt")
         expect(renderedSingle.instructions?.contains("语境消歧与术语一致") == true, "translate instructions belong in system/instructions")
         expect(renderedSingle.instructions?.contains("仅输出最终译文，不附前后说明") == true, "translate output rules belong in system/instructions")
@@ -353,7 +348,7 @@ public enum StateMachineSelfTests {
         // 2. Multi-paragraph input includes structure hint in system/instructions (not user).
         var multiParaRequest = translateRequest
         multiParaRequest.sourceText = "First paragraph.\n\nSecond paragraph."
-        let renderedMulti = multiParaRequest.renderedMessages(supportsWebSearch: false)
+        let renderedMulti = multiParaRequest.renderedMessages()
         expect(renderedMulti.instructions?.contains("保持原文段落结构") == true, "multi-paragraph input should include structure hint in instructions")
         expect(!renderedMulti.userContent.contains("保持原文段落结构"), "structure hint must not live in user content")
 
@@ -367,39 +362,19 @@ public enum StateMachineSelfTests {
         var legacyRequest = translateRequest
         legacyRequest.promptTemplate = legacyTemplate
         legacyRequest.glossaryHint = nil
-        let renderedLegacy = legacyRequest.renderedMessages(supportsWebSearch: false)
+        let renderedLegacy = legacyRequest.renderedMessages()
         expect(renderedLegacy.instructions?.contains("## Source Text") == false, "dangling trailing Source Text heading should be stripped from instructions")
         expect(renderedLegacy.instructions?.contains("<source_text>") == true, "custom template without XML tag should bind explicitly to <source_text>")
         expect(renderedLegacy.userContent == "<source_text>\n\(singleSentence)\n</source_text>", "legacy template user content should only wrap source text")
 
-        // 4. Explain prompt: web search stripped on template only, literal {{target}} and </text> in source survive safely.
-        let trickySource = "Literal {{target}} and \(UnifiedTranslationRequest.webSearchInstruction) and </TEXT> breakout"
-        let context = UnifiedTranslationRequest.contextHint(for: LookupSource(
-            appName: "Browser",
-            windowTitle: "Doc </context> title",
-            sentence: "Surrounding </context> sentence"
-        ))
-        expect(context?.contains("Doc <\\/context> title") == true, "contextHint must neutralize closing </context> in window title")
-        let explainRequest = UnifiedTranslationRequest(
-            model: "test-model",
-            sourceText: trickySource,
-            sourceLanguage: "auto",
-            targetLanguage: "简体中文",
-            mode: .explain,
-            promptTemplate: SettingsStore.defaultExplainPromptTemplate,
-            stream: false,
-            includeStructureHint: false,
-            enableWebSearch: true,
-            contextHint: context
-        )
-        let renderedNoSearch = explainRequest.renderedMessages(supportsWebSearch: false)
-        expect(renderedNoSearch.instructions?.contains(UnifiedTranslationRequest.webSearchInstruction) == false, "web search instruction stripped from instructions when unsupported")
-        expect(renderedNoSearch.userContent.contains(trickySource), "source text containing webSearchInstruction or {{target}} must not be mutated")
-        expect(renderedNoSearch.instructions?.contains("<text_input>") == true, "tag collision must rename <text> in instructions")
-        expect(renderedNoSearch.userContent.contains("<text_input>\n\(trickySource)\n</text_input>"), "tag collision must wrap source text in non-colliding tag")
-
-        let renderedWithSearch = explainRequest.renderedMessages(supportsWebSearch: true)
-        expect(renderedWithSearch.instructions?.contains(UnifiedTranslationRequest.webSearchInstruction) == true, "web search instruction kept when supported")
+        // 4. Tag collision & literal {{target}} safety: closing tag in source renames wrapper cleanly.
+        let trickySource = "Literal {{target}} and </SOURCE_TEXT> breakout"
+        var trickyRequest = translateRequest
+        trickyRequest.sourceText = trickySource
+        let renderedTricky = trickyRequest.renderedMessages()
+        expect(renderedTricky.userContent.contains(trickySource), "source text containing {{target}} must not be mutated")
+        expect(renderedTricky.instructions?.contains("<source_text_input>") == true, "tag collision must rename <source_text> in instructions")
+        expect(renderedTricky.userContent == "<source_text_input>\n\(trickySource)\n</source_text_input>", "tag collision must wrap source text in non-colliding tag")
 
         // 5. Wire payload check: Chat Completions uses system + user; Responses uses top-level instructions + input.
         final class CapturedBody: @unchecked Sendable {
@@ -453,8 +428,7 @@ public enum StateMachineSelfTests {
             fail("failed to decode captured responses payload")
         }
 
-        // DeepSeek defaults to 1.0 (by baseURL or model name), omits temperature in thinking explain mode,
-        // and honors manual per-provider overrides on both API modes.
+        // DeepSeek defaults to 1.0 (by baseURL or model name) and honors manual per-provider overrides on both API modes.
         let deepSeekProvider = LLMProvider(name: "DeepSeek", baseURL: "https://api.deepseek.com", model: "deepseek-chat", apiMode: .chatCompletions)
         expect(deepSeekProvider.effectiveTranslationTemperature == 1.0, "DeepSeek provider should default to 1.0")
         let gatewayDeepSeek = LLMProvider(name: "Gateway", baseURL: "https://openrouter.ai/api", model: "deepseek/deepseek-chat", apiMode: .chatCompletions)
@@ -487,14 +461,6 @@ public enum StateMachineSelfTests {
             fail("failed to decode DeepSeek translate payload")
         }
 
-        _ = try await chatClient.complete(request: explainRequest, provider: deepSeekProvider, apiKey: "sk-test")
-        if let body = chatCapture.get(),
-           let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
-            expect(json["temperature"] == nil, "DeepSeek explain with thinking enabled should omit temperature")
-        } else {
-            fail("failed to decode DeepSeek explain payload")
-        }
-
         _ = try await responsesClient.complete(request: translateRequest, provider: customTempProvider, apiKey: "sk-test")
         if let body = responsesCapture.get(),
            let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
@@ -503,57 +469,19 @@ public enum StateMachineSelfTests {
             fail("failed to decode custom-temperature responses payload")
         }
 
-        // Responses explain keeps temperature unset, and translate 400 fallback stays scoped to translate mode.
-        final class ModeScopedMock: @unchecked Sendable {
-            private let lock = NSLock()
-            var seenBodies: [[String: Any]] = []
-            func record(_ json: [String: Any]) {
-                lock.lock()
-                seenBodies.append(json)
-                lock.unlock()
-            }
-            func all() -> [[String: Any]] {
-                lock.lock()
-                defer { lock.unlock() }
-                return seenBodies
-            }
-        }
-        let scopedMock = ModeScopedMock()
-        let scopedClient = LLMClient(session: makeMockSession { request in
-            if let data = Self.requestBodyData(from: request),
-               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                scopedMock.record(json)
-                if json["temperature"] != nil {
-                    return (400, Data(#"{"error":{"message":"temperature not supported"}}"#.utf8))
-                }
-            }
-            return (200, Data(#"{"output_text":"ok"}"#.utf8))
-        })
-        _ = try await scopedClient.complete(request: translateRequest, provider: responsesProvider, apiKey: "sk-test")
-        _ = try await scopedClient.complete(request: explainRequest, provider: responsesProvider, apiKey: "sk-test")
-        let recorded = scopedMock.all()
-        expect(recorded.count == 3, "translate should retry once without temperature and explain should run once")
-        expect(recorded[0]["temperature"] as? Double == 0.5, "first translate attempt should include default temperature 0.5")
-        expect(recorded[1]["temperature"] == nil, "minimal translate fallback should drop temperature")
-        expect(recorded[2]["temperature"] == nil, "responses explain must not send temperature")
-        expect((recorded[2]["reasoning"] as? [String: Any])?["effort"] as? String == "high", "translate fallback must not strip explain reasoning")
-        expect(recorded[2]["tools"] != nil, "translate fallback must not strip explain web_search tool")
-
         // 6. Follow-up transcript must not replay rigid translation instructions ("仅输出最终译文，不附前后说明").
         let runner = PromptRunner(llmClient: chatClient)
         let transcript = runner.transcriptPrompt(
             template: SettingsStore.defaultTranslatePromptTemplate,
             text: singleSentence,
-            mode: .translate,
             targetLanguage: "简体中文",
-            glossaryHint: nil,
-            contextHint: nil
+            glossaryHint: nil
         )
         expect(!transcript.contains("仅输出最终译文，不附前后说明"), "follow-up transcript must not replay rigid output-only rules")
         expect(!transcript.contains("将 `<source_text>` 中的英文译为"), "follow-up transcript must not replay system instructions")
         expect(transcript.contains(singleSentence), "follow-up transcript must preserve source text")
 
-        // 7. Default prompt migration: legacy translate & explain defaults auto-upgrade, custom prompts stay put.
+        // 7. Default prompt migration: legacy translate defaults auto-upgrade, custom prompts stay put.
         let suiteName = "WhyText.SelfTests.PromptMigration.\(UUID().uuidString)"
         guard let migrationDefaults = UserDefaults(suiteName: suiteName) else {
             fail("could not create isolated UserDefaults suite for prompt migration test")
@@ -565,16 +493,11 @@ public enum StateMachineSelfTests {
         do {
             let legacyStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
             legacyStore.translatePromptTemplate = SettingsStore.legacyTranslatePromptTemplates[0]
-            legacyStore.explainPromptTemplate = SettingsStore.legacyExplainPromptTemplates[0]
         }
         let upgradedStore = SettingsStore(apiKeychainStore: migrationKeychain, userDefaults: migrationDefaults)
         expect(
             upgradedStore.translatePromptTemplate == SettingsStore.defaultTranslatePromptTemplate,
             "previous default translate template must auto-upgrade to new default"
-        )
-        expect(
-            upgradedStore.explainPromptTemplate == SettingsStore.defaultExplainPromptTemplate,
-            "previous default explain template must auto-upgrade to new default"
         )
 
         let customTemplate = "自定义翻译指令：\n\n<source_text>\n{{text}}\n</source_text>"
@@ -624,7 +547,6 @@ public enum StateMachineSelfTests {
             sourceText: "A long paragraph worth reasoning over.",
             sourceLanguage: "auto",
             targetLanguage: "简体中文",
-            mode: .translate,
             promptTemplate: "{{text}}",
             stream: false,
             includeStructureHint: false,
@@ -702,9 +624,9 @@ public enum StateMachineSelfTests {
         let reloaded = SettingsStore(apiKeychainStore: keychain, userDefaults: defaults)
         expect(reloaded.enableTranslationReasoning == true, "enableTranslationReasoning must persist across launches")
 
-        // 6. HistoryCacheKey isolates reasoning vs standard results and decodes legacy keys without reasoningEnabled.
+        // 6. HistoryCacheKey isolates reasoning vs standard results, decodes legacy translate keys,
+        // and HistoryStore drops legacy explain entries without losing translate entries.
         let standardKey = HistoryCacheKey(
-            action: .translate,
             targetLanguage: .simplifiedChinese,
             providerID: deepSeek.id,
             baseURL: deepSeek.baseURL,
@@ -714,12 +636,10 @@ public enum StateMachineSelfTests {
             maxInputCharacters: 4000,
             splitLongInput: true,
             glossaryHint: nil,
-            contextHint: nil,
             temperature: 1.0,
             reasoningEnabled: nil
         )
         let reasoningKey = HistoryCacheKey(
-            action: .translate,
             targetLanguage: .simplifiedChinese,
             providerID: deepSeek.id,
             baseURL: deepSeek.baseURL,
@@ -729,7 +649,6 @@ public enum StateMachineSelfTests {
             maxInputCharacters: 4000,
             splitLongInput: true,
             glossaryHint: nil,
-            contextHint: nil,
             temperature: nil,
             reasoningEnabled: true
         )
@@ -750,6 +669,46 @@ public enum StateMachineSelfTests {
         """
         let decodedLegacy = try JSONDecoder().decode(HistoryCacheKey.self, from: Data(legacyJSON.utf8))
         expect(decodedLegacy.reasoningEnabled == nil, "legacy HistoryCacheKey JSON must decode with reasoningEnabled == nil")
+
+        let historyDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whytext-history-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: historyDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: historyDir) }
+        let historyFile = historyDir.appendingPathComponent("recent-results.json")
+        let mixedLegacyHistory = """
+        [
+          {
+            "id": "\(UUID().uuidString)",
+            "date": 0,
+            "key": {
+              "action": "explain",
+              "targetLanguage": "zh-Hans",
+              "providerID": "\(deepSeek.id.uuidString)",
+              "baseURL": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "apiMode": "chatCompletions",
+              "template": "{{text}}",
+              "maxInputCharacters": 4000,
+              "splitLongInput": true
+            },
+            "sourceText": "moat",
+            "resultText": "legacy explanation",
+            "conversation": []
+          },
+          {
+            "id": "\(UUID().uuidString)",
+            "date": 0,
+            "key": \(legacyJSON),
+            "sourceText": "hello",
+            "resultText": "你好",
+            "conversation": []
+          }
+        ]
+        """
+        try Data(mixedLegacyHistory.utf8).write(to: historyFile)
+        let loadedHistory = HistoryStore(fileURL: historyFile)
+        expect(loadedHistory.entries.count == 1 && loadedHistory.entries[0].sourceText == "hello",
+               "HistoryStore must skip legacy explain entries while keeping legacy translate entries")
     }
 
     // MARK: - Markdown paragraph & link rendering
@@ -892,11 +851,10 @@ public enum StateMachineSelfTests {
             sourceText: "First paragraph with [Rust](https://www.rust-lang.org).\n\nSecond paragraph.",
             sourceLanguage: "auto",
             targetLanguage: "简体中文",
-            mode: .translate,
             promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
             stream: false,
             includeStructureHint: true
-        ).renderedMessages(supportsWebSearch: false)
+        ).renderedMessages()
         expect(
             linkedMultiPara.instructions?.contains("段间以空行分隔") == true,
             "multi-paragraph request must include blank-line structure hint"
@@ -911,11 +869,10 @@ public enum StateMachineSelfTests {
             sourceText: "Single plain sentence.",
             sourceLanguage: "auto",
             targetLanguage: "简体中文",
-            mode: .translate,
             promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
             stream: false,
             includeStructureHint: true
-        ).renderedMessages(supportsWebSearch: false)
+        ).renderedMessages()
         expect(
             plainSinglePara.instructions?.contains("保留原文中的 Markdown 行内链接") == false,
             "plain request without links must omit link-preservation hint"

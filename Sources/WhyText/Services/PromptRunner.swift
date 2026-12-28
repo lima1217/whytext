@@ -20,12 +20,10 @@ final class PromptRunner: Sendable {
         apiKey: String,
         enableStreaming: Bool,
         enableReasoning: Bool = false,
-        mode: TranslationMode = .translate,
         targetLanguage: String = "auto",
         history: [ConversationMessage] = [],
         /// One per chunk; nil (or missing) where a chunk uses no glossary term.
         glossaryHints: [String?] = [],
-        contextHint: String? = nil,
         onActivity: @escaping @Sendable (LLMActivity) async -> Void = { _ in },
         onProgress: @escaping @Sendable (ChunkProgressSnapshot) async -> Void = { _ in },
         onUpdate: @escaping @Sendable (String) async -> Void
@@ -53,11 +51,9 @@ final class PromptRunner: Sendable {
                     model: provider.model,
                     stream: enableStreaming,
                     enableReasoning: enableReasoning,
-                    mode: mode,
                     targetLanguage: targetLanguage,
                     history: history,
-                    glossaryHint: index < glossaryHints.count ? glossaryHints[index] : nil,
-                    contextHint: contextHint
+                    glossaryHint: index < glossaryHints.count ? glossaryHints[index] : nil
                 )
                 nextIndex += 1
                 group.addTask {
@@ -136,32 +132,21 @@ final class PromptRunner: Sendable {
     func transcriptPrompt(
         template: String,
         text: String,
-        mode: TranslationMode,
         targetLanguage: String,
-        glossaryHint: String?,
-        contextHint: String? = nil
+        glossaryHint: String?
     ) -> String {
         let rendered = buildRequest(
             template: template,
             text: text,
             model: "",
             stream: false,
-            mode: mode,
             targetLanguage: targetLanguage,
             history: [],
-            glossaryHint: glossaryHint,
-            contextHint: contextHint
+            glossaryHint: glossaryHint
         )
-        .renderedMessages(supportsWebSearch: false)
+        .renderedMessages()
 
-        let header: String
-        switch mode {
-        case .translate:
-            header = "将以下原文译为\(targetLanguage)："
-        case .explain:
-            header = "用\(targetLanguage)对以下文本作语境释义："
-        }
-
+        let header = "将以下原文译为\(targetLanguage)："
         let parts = [header, glossaryHint, rendered.userContent].compactMap { $0 }
         return parts.joined(separator: "\n\n")
     }
@@ -172,27 +157,22 @@ final class PromptRunner: Sendable {
         model: String,
         stream: Bool,
         enableReasoning: Bool = false,
-        mode: TranslationMode,
         targetLanguage: String,
         history: [ConversationMessage],
-        glossaryHint: String? = nil,
-        contextHint: String? = nil
+        glossaryHint: String? = nil
     ) -> UnifiedTranslationRequest {
         UnifiedTranslationRequest(
             model: model,
             sourceText: text,
             sourceLanguage: "auto",
             targetLanguage: targetLanguage,
-            mode: mode,
             promptTemplate: template,
             stream: stream,
             // The paragraph hint is for translating source text, not answering questions.
-            includeStructureHint: mode == .translate && history.isEmpty,
-            enableWebSearch: mode == .explain,
+            includeStructureHint: history.isEmpty,
             enableReasoning: enableReasoning,
             history: history,
-            glossaryHint: glossaryHint,
-            contextHint: contextHint
+            glossaryHint: glossaryHint
         )
     }
 }

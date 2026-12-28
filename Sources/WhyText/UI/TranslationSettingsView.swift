@@ -1,24 +1,9 @@
 import SwiftUI
 import WhyTextCore
 
-private enum PromptKind: String, CaseIterable, Identifiable {
-    case translate
-    case explain
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .translate: L10n.t("翻译提示词")
-        case .explain: L10n.t("解释提示词")
-        }
-    }
-}
-
 struct TranslationSettingsView: View {
     @EnvironmentObject private var appModel: AppModel
     @State private var showsPrompts = false
-    @State private var selectedPromptKind: PromptKind = .translate
     @State private var showsTransferOptions = false
     @State private var confirmingReset = false
 
@@ -33,10 +18,6 @@ struct TranslationSettingsView: View {
         }
         .onAppear {
             if !translateHasPlaceholder {
-                selectedPromptKind = .translate
-                showsPrompts = true
-            } else if !explainHasPlaceholder {
-                selectedPromptKind = .explain
                 showsPrompts = true
             }
         }
@@ -102,15 +83,7 @@ struct TranslationSettingsView: View {
         Section {
             DisclosureGroup(isExpanded: $showsPrompts) {
                 VStack(alignment: .leading, spacing: Spacing.x2_5) {
-                    Picker(L10n.t("提示词"), selection: $selectedPromptKind) {
-                        ForEach(PromptKind.allCases) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    TextEditor(text: activeTemplateBinding)
+                    TextEditor(text: $appModel.settingsStore.translatePromptTemplate)
                         .font(AstryxFont.mono)
                         .lineSpacing(3)
                         .scrollContentBackground(.hidden)
@@ -118,7 +91,7 @@ struct TranslationSettingsView: View {
                         .settingsWell(padding: Spacing.x2)
 
                     HStack(spacing: Spacing.x2) {
-                        if !activeHasPlaceholder {
+                        if !translateHasPlaceholder {
                             StatusBadge(text: L10n.t("缺少 {{text}}"), tone: .danger)
                         } else {
                             CaptionText(text: L10n.t("支持占位符：{{text}} 原文、{{target}} 目标语言。"))
@@ -126,7 +99,7 @@ struct TranslationSettingsView: View {
 
                         Spacer()
 
-                        if !activeHasPlaceholder {
+                        if !translateHasPlaceholder {
                             Button(L10n.t("插入 {{text}}")) {
                                 insertTextPlaceholder()
                             }
@@ -135,12 +108,14 @@ struct TranslationSettingsView: View {
                         Button(L10n.t("恢复默认…")) {
                             confirmingReset = true
                         }
-                        .disabled(activeIsDefault)
+                        .disabled(isDefaultTemplate)
                         .confirmationDialog(
-                            L10n.f("恢复默认的%@？", selectedPromptKind.title),
+                            L10n.t("恢复默认的翻译提示词？"),
                             isPresented: $confirmingReset
                         ) {
-                            Button(L10n.t("恢复")) { resetActiveTemplate() }
+                            Button(L10n.t("恢复")) {
+                                appModel.settingsStore.resetTranslatePromptTemplateToDefault()
+                            }
                         } message: {
                             Text(L10n.t("你改过的内容会被替换，无法撤销。"))
                         }
@@ -150,7 +125,7 @@ struct TranslationSettingsView: View {
             } label: {
                 DisclosureSectionHeader(
                     title: L10n.t("提示词"),
-                    subtitle: L10n.t("自定义翻译与解释的发送指令"),
+                    subtitle: L10n.t("自定义翻译的发送指令"),
                     summary: promptSummaryText,
                     summaryTone: promptSummaryTone
                 )
@@ -216,25 +191,20 @@ struct TranslationSettingsView: View {
         appModel.settingsStore.translatePromptTemplate.contains("{{text}}")
     }
 
-    private var explainHasPlaceholder: Bool {
-        appModel.settingsStore.explainPromptTemplate.contains("{{text}}")
+    private var isDefaultTemplate: Bool {
+        appModel.settingsStore.translatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+            == SettingsStore.defaultTranslatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var promptSummaryText: String {
-        if !translateHasPlaceholder || !explainHasPlaceholder {
+        if !translateHasPlaceholder {
             return L10n.t("缺少 {{text}}")
         }
-        let store = appModel.settingsStore
-        let isDefault =
-            store.translatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-            == SettingsStore.defaultTranslatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-            && store.explainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-            == SettingsStore.defaultExplainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-        return isDefault ? L10n.t("默认") : L10n.t("已自定义")
+        return isDefaultTemplate ? L10n.t("默认") : L10n.t("已自定义")
     }
 
     private var promptSummaryTone: Tone {
-        (!translateHasPlaceholder || !explainHasPlaceholder) ? .danger : .neutral
+        translateHasPlaceholder ? .neutral : .danger
     }
 
     private var transferSummaryText: String {
@@ -250,45 +220,11 @@ struct TranslationSettingsView: View {
             : L10n.f("完整输出，超 %@ 字截断", limit)
     }
 
-    private var activeTemplateBinding: Binding<String> {
-        switch selectedPromptKind {
-        case .translate: $appModel.settingsStore.translatePromptTemplate
-        case .explain: $appModel.settingsStore.explainPromptTemplate
-        }
-    }
-
-    private var activeHasPlaceholder: Bool {
-        switch selectedPromptKind {
-        case .translate: translateHasPlaceholder
-        case .explain: explainHasPlaceholder
-        }
-    }
-
-    private var activeIsDefault: Bool {
-        switch selectedPromptKind {
-        case .translate:
-            appModel.settingsStore.translatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-                == SettingsStore.defaultTranslatePromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-        case .explain:
-            appModel.settingsStore.explainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-                == SettingsStore.defaultExplainPromptTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    private func resetActiveTemplate() {
-        switch selectedPromptKind {
-        case .translate:
-            appModel.settingsStore.resetTranslatePromptTemplateToDefault()
-        case .explain:
-            appModel.settingsStore.resetExplainPromptTemplateToDefault()
-        }
-    }
-
     private func insertTextPlaceholder() {
         let token = "{{text}}"
-        let current = activeTemplateBinding.wrappedValue
+        let current = appModel.settingsStore.translatePromptTemplate
         guard !current.contains(token) else { return }
         let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
-        activeTemplateBinding.wrappedValue = trimmed.isEmpty ? token : "\(trimmed)\n\n\(token)"
+        appModel.settingsStore.translatePromptTemplate = trimmed.isEmpty ? token : "\(trimmed)\n\n\(token)"
     }
 }
