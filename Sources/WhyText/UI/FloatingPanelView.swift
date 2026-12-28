@@ -130,50 +130,42 @@ struct FloatingPanelView: View {
     }
 
     private var resultView: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: Spacing.x3) {
-                            MarkdownTextView(markdown: displayText, fontSize: fontSize)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: Spacing.x3) {
+                        MarkdownTextView(markdown: displayText, fontSize: fontSize)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                            if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
-                                StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
-                                    .transition(.opacity)
-                            }
-
-                            ForEach(appModel.panelState.followUps) { turn in
-                                FollowUpTurnView(turn: turn, fontSize: fontSize)
-                            }
+                        if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
+                            StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
+                                .transition(.opacity)
                         }
 
-                        Color.clear
-                            .frame(height: 0)
-                            .id(Self.scrollBottomID)
+                        ForEach(appModel.panelState.followUps) { turn in
+                            FollowUpTurnView(turn: turn, fontSize: fontSize)
+                        }
                     }
-                    .padding(.horizontal, PanelTokens.readingHorizontalPadding)
-                    .padding(.vertical, PanelTokens.readingVerticalPadding)
-                    .thinScroller()
-                }
-                .onChange(of: appModel.panelState.followUps) { _ in
-                    proxy.scrollTo(Self.scrollBottomID, anchor: .bottom)
-                }
-            }
 
-            if !appModel.panelState.isLoading && hasResult {
-                ResultActionBar()
-                    .transition(.opacity)
+                    Color.clear
+                        .frame(height: 0)
+                        .id(Self.scrollBottomID)
+                }
+                .padding(.horizontal, PanelTokens.readingHorizontalPadding)
+                .padding(.vertical, PanelTokens.readingVerticalPadding)
+                .thinScroller()
+            }
+            .background(
+                RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous)
+                    .fill(PanelTokens.cardFill)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous))
+            .hairlineBorder(cornerRadius: PanelTokens.cardRadius)
+            .onChange(of: appModel.panelState.followUps) { _ in
+                proxy.scrollTo(Self.scrollBottomID, anchor: .bottom)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous)
-                .fill(PanelTokens.cardFill)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous))
-        .hairlineBorder(cornerRadius: PanelTokens.cardRadius)
-        .animation(AstryxMotion.quick, value: appModel.panelState.isLoading)
         .frame(
             minWidth: PanelTokens.minWidth,
             idealWidth: PanelTokens.idealWidth(for: fontSize),
@@ -437,7 +429,31 @@ struct FloatingPanelTitlebarView: View {
         let pinned = appModel.isPanelPinned
         let reduceMotion = MotionPreference.reduceMotion
 
-        HStack(spacing: 0) {
+        HStack(spacing: Spacing.x1) {
+            if appModel.canStarResult {
+                let starred = appModel.isResultStarred
+                Button(action: { appModel.toggleResultStarred() }) {
+                    ZStack {
+                        Image(systemName: "star")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(AstryxColor.textSecondary)
+                            .opacity(starred ? 0 : 1)
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(AstryxColor.accent)
+                            .opacity(starred ? 1 : 0)
+                    }
+                    .animation(AstryxMotion.quick, value: starred)
+                    .frame(width: 26, height: 24)
+                    .quietButtonHover(cornerRadius: Radius.element)
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+                }
+                .buttonStyle(.quietIcon)
+                .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
+                .accessibilityLabel(starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"))
+                .transition(.opacity)
+            }
+
             Button(action: { appModel.togglePanelPinned() }) {
                 ZStack {
                     Image(systemName: "pin")
@@ -460,120 +476,11 @@ struct FloatingPanelTitlebarView: View {
             .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
             .accessibilityLabel(pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"))
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .frame(height: 28)
         .padding(.trailing, PanelTokens.horizontalPadding)
         .tint(AstryxColor.accent)
         .accessibilityElement(children: .contain)
-    }
-}
-
-/// Content-level actions anchored to the bottom of the result card (outside ScrollView),
-/// so they stay reachable for long outputs without cluttering the window titlebar.
-private struct ResultActionBar: View {
-    @EnvironmentObject private var appModel: AppModel
-    @State private var didCopy = false
-    @State private var copyResetTask: Task<Void, Never>?
-
-    var body: some View {
-        let reduceMotion = MotionPreference.reduceMotion
-
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(AstryxColor.border)
-                .frame(height: 0.5)
-                .padding(.horizontal, PanelTokens.readingHorizontalPadding)
-
-            HStack(spacing: Spacing.x1_5) {
-                Spacer(minLength: 0)
-
-                if appModel.canStarResult {
-                    let starred = appModel.isResultStarred
-                    Button(action: { appModel.toggleResultStarred() }) {
-                        ZStack {
-                            Image(systemName: "star")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(AstryxColor.textSecondary)
-                                .opacity(starred ? 0 : 1)
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(AstryxColor.accent)
-                                .opacity(starred ? 1 : 0)
-                        }
-                        .animation(AstryxMotion.quick, value: starred)
-                        .frame(width: 26, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
-                                .fill(AstryxColor.accent.opacity(0.12))
-                                .opacity(starred ? 1 : 0)
-                                .animation(AstryxMotion.quick, value: starred)
-                        )
-                        .quietButtonHover(cornerRadius: Radius.element)
-                        .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
-                    }
-                    .buttonStyle(.quietIcon)
-                    .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
-                    .accessibilityLabel(starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"))
-                    .transition(.opacity)
-                }
-
-                Button(action: copyResult) {
-                    ZStack(alignment: .trailing) {
-                        HStack(spacing: Spacing.x1) {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 11.5, weight: .medium))
-                            Text(L10n.t("复制"))
-                                .font(AstryxFont.captionMedium)
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(AstryxColor.textSecondary)
-                        .opacity(didCopy ? 0 : 1)
-                        .scaleEffect(reduceMotion ? 1 : (didCopy ? 0.92 : 1))
-                        .accessibilityHidden(didCopy)
-
-                        HStack(spacing: Spacing.x1) {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 11.5, weight: .medium))
-                            Text(L10n.t("已复制"))
-                                .font(AstryxFont.captionMedium)
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(Tone.success.color)
-                        .opacity(didCopy ? 1 : 0)
-                        .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.92))
-                        .accessibilityHidden(!didCopy)
-                    }
-                    .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: didCopy)
-                    .padding(.horizontal, Spacing.x2)
-                    .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
-                            .fill(Tone.success.mutedFill)
-                            .opacity(didCopy ? 1 : 0)
-                            .animation(AstryxMotion.quick, value: didCopy)
-                    )
-                    .quietButtonHover(cornerRadius: Radius.element)
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
-                }
-                .buttonStyle(.quietIcon)
-                .help(didCopy ? L10n.t("已复制") : L10n.t("复制"))
-                .accessibilityLabel(didCopy ? L10n.t("已复制") : L10n.t("复制结果"))
-            }
-            .padding(.leading, PanelTokens.readingHorizontalPadding)
-            .padding(.trailing, PanelTokens.readingHorizontalPadding - Spacing.x2)
-            .padding(.vertical, Spacing.x1_5)
-        }
-        .onDisappear { copyResetTask?.cancel() }
-    }
-
-    private func copyResult() {
-        appModel.copyResultRichTextToPasteboard()
-        didCopy = true
-        copyResetTask?.cancel()
-        copyResetTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled else { return }
-            didCopy = false
-        }
     }
 }
 

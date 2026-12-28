@@ -238,7 +238,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let hostingView = NSHostingView(rootView: rootView)
         prepareHostingView(hostingView)
         let fitting = hostingView.fittingSize
-        hostingView.frame = NSRect(origin: .zero, size: NSSize(width: max(fitting.width, 44), height: 28))
+        hostingView.frame = NSRect(origin: .zero, size: NSSize(width: max(fitting.width, 76), height: 28))
 
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .right
