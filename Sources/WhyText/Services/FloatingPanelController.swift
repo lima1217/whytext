@@ -72,7 +72,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             startOrigin = NSPoint(x: finalFrame.minX, y: finalFrame.minY + toward)
         }
         PanelChromeMotion.present(panel: panel, to: finalFrame, from: startOrigin)
-        updateTitlebarAccessoryWidth(panel: panel)
 
         // Key, but WhyText stays in the background: the app being read keeps its
         // focus and selection, and gets the keyboard back as soon as the panel closes.
@@ -228,8 +227,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
-        guard let panel = notification.object as? NSPanel else { return }
-        updateTitlebarAccessoryWidth(panel: panel)
     }
 
     func bringToFrontIfVisible() {
@@ -240,10 +237,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func installTitlebarAccessory(panel: NSPanel, rootView: AnyView) {
         let hostingView = NSHostingView(rootView: rootView)
         prepareHostingView(hostingView)
-        hostingView.frame = NSRect(origin: .zero, size: titlebarAccessorySize(for: panel))
+        let fitting = hostingView.fittingSize
+        hostingView.frame = NSRect(origin: .zero, size: NSSize(width: max(fitting.width, 44), height: 28))
 
         let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .left
+        accessory.layoutAttribute = .right
         accessory.view = hostingView
 
         panel.addTitlebarAccessoryViewController(accessory)
@@ -258,15 +256,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
 
         titlebarHostingView?.rootView = rootView
-        updateTitlebarAccessoryWidth(panel: panel)
-    }
-
-    private func updateTitlebarAccessoryWidth(panel: NSPanel) {
-        titlebarHostingView?.frame.size = titlebarAccessorySize(for: panel)
-    }
-
-    private func titlebarAccessorySize(for panel: NSPanel) -> NSSize {
-        NSSize(width: max(panel.frame.width - 78, 160), height: 32)
     }
 
     private func prepareHostingView(_ hostingView: NSHostingView<AnyView>) {

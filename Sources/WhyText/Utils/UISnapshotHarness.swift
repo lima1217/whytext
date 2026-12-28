@@ -96,16 +96,20 @@ enum UISnapshotHarness {
 
                 for (name, state) in panelStates() where wanted("panel") {
                     model.panelState = state
+                    model.isPanelPinned = (name == "result")
                     let view = VStack(spacing: 0) {
-                        FloatingPanelTitlebarView().padding(.leading, 76)
+                        FloatingPanelTitlebarView()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                         FloatingPanelView()
                     }
+                    .background(AstryxColor.floatingBackground)
                     .frame(width: 520)
                     .fixedSize(horizontal: false, vertical: true)
                     .environmentObject(model)
                     capture(view, size: nil, appearance: nsAppearance,
                             to: out.appendingPathComponent("panel-\(name)-\(tag)-\(appearance).png"))
                 }
+                model.isPanelPinned = false
             }
         }
         L10n.pseudoLocalize = false
