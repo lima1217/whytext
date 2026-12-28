@@ -435,25 +435,33 @@ struct FloatingPanelTitlebarView: View {
 
     var body: some View {
         let pinned = appModel.isPanelPinned
+        let reduceMotion = MotionPreference.reduceMotion
 
         HStack(spacing: 0) {
             Button(action: { appModel.togglePanelPinned() }) {
-                Image(systemName: pinned ? "pin.fill" : "pin")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .rotationEffect(.degrees(pinned ? 0 : 45))
-                    .foregroundStyle(pinned ? AstryxColor.accent : AstryxColor.textSecondary)
-                    .frame(width: 28, height: 22)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(pinned ? AstryxColor.accent.opacity(0.14) : Color.clear)
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(pinned ? AstryxColor.accent.opacity(0.28) : Color.clear, lineWidth: 0.5)
-                    )
-                    .quietButtonHover(cornerRadius: 11)
-                    .contentShape(Capsule(style: .continuous))
-                    .animation(AstryxMotion.icon, value: pinned)
+                ZStack {
+                    Image(systemName: "pin")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(AstryxColor.textSecondary)
+                        .opacity(pinned ? 0 : 1)
+
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(AstryxColor.accent)
+                        .opacity(pinned ? 1 : 0)
+                }
+                .rotationEffect(.degrees(pinned ? 0 : 45))
+                .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
+                .frame(width: 28, height: 22)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(AstryxColor.accent.opacity(0.14))
+                        .opacity(pinned ? 1 : 0)
+                        .scaleEffect(reduceMotion ? 1 : (pinned ? 1 : 0.88))
+                        .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
+                )
+                .quietButtonHover(cornerRadius: 11)
+                .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(.quietIcon)
             .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
@@ -474,6 +482,8 @@ private struct ResultActionBar: View {
     @State private var copyResetTask: Task<Void, Never>?
 
     var body: some View {
+        let reduceMotion = MotionPreference.reduceMotion
+
         VStack(spacing: 0) {
             Rectangle()
                 .fill(AstryxColor.border)
@@ -486,16 +496,26 @@ private struct ResultActionBar: View {
                 if appModel.canStarResult {
                     let starred = appModel.isResultStarred
                     Button(action: { appModel.toggleResultStarred() }) {
-                        Image(systemName: starred ? "star.fill" : "star")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(starred ? AstryxColor.accent : AstryxColor.textSecondary)
-                            .frame(width: 26, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
-                                    .fill(starred ? AstryxColor.accent.opacity(0.12) : Color.clear)
-                            )
-                            .quietButtonHover(cornerRadius: Radius.element)
-                            .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+                        ZStack {
+                            Image(systemName: "star")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(AstryxColor.textSecondary)
+                                .opacity(starred ? 0 : 1)
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(AstryxColor.accent)
+                                .opacity(starred ? 1 : 0)
+                        }
+                        .animation(AstryxMotion.quick, value: starred)
+                        .frame(width: 26, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
+                                .fill(AstryxColor.accent.opacity(0.12))
+                                .opacity(starred ? 1 : 0)
+                                .animation(AstryxMotion.quick, value: starred)
+                        )
+                        .quietButtonHover(cornerRadius: Radius.element)
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
                     }
                     .buttonStyle(.quietIcon)
                     .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
@@ -504,23 +524,39 @@ private struct ResultActionBar: View {
                 }
 
                 Button(action: copyResult) {
-                    HStack(spacing: Spacing.x1) {
-                        ContextualIconSwap(
-                            isActive: didCopy,
-                            activeSystemName: "checkmark",
-                            inactiveSystemName: "doc.on.doc",
-                            size: 11.5
-                        )
-                        Text(didCopy ? L10n.t("已复制") : L10n.t("复制"))
-                            .font(AstryxFont.captionMedium)
-                            .lineLimit(1)
+                    ZStack(alignment: .trailing) {
+                        HStack(spacing: Spacing.x1) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 11.5, weight: .medium))
+                            Text(L10n.t("复制"))
+                                .font(AstryxFont.captionMedium)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(AstryxColor.textSecondary)
+                        .opacity(didCopy ? 0 : 1)
+                        .scaleEffect(reduceMotion ? 1 : (didCopy ? 0.92 : 1))
+                        .accessibilityHidden(didCopy)
+
+                        HStack(spacing: Spacing.x1) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11.5, weight: .medium))
+                            Text(L10n.t("已复制"))
+                                .font(AstryxFont.captionMedium)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Tone.success.color)
+                        .opacity(didCopy ? 1 : 0)
+                        .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.92))
+                        .accessibilityHidden(!didCopy)
                     }
-                    .foregroundStyle(didCopy ? Tone.success.color : AstryxColor.textSecondary)
+                    .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: didCopy)
                     .padding(.horizontal, Spacing.x2)
                     .frame(height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
-                            .fill(didCopy ? Tone.success.mutedFill : Color.clear)
+                            .fill(Tone.success.mutedFill)
+                            .opacity(didCopy ? 1 : 0)
+                            .animation(AstryxMotion.quick, value: didCopy)
                     )
                     .quietButtonHover(cornerRadius: Radius.element)
                     .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
@@ -533,7 +569,6 @@ private struct ResultActionBar: View {
             .padding(.trailing, PanelTokens.readingHorizontalPadding - Spacing.x2)
             .padding(.vertical, Spacing.x1_5)
         }
-        .animation(AstryxMotion.quick, value: didCopy)
         .onDisappear { copyResetTask?.cancel() }
     }
 

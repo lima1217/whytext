@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // MARK: - Contextual icon crossfade
-// Keep both icons in the tree and cross-fade with opacity / scale / blur
-// (scale 0.25→1, blur 4→0) so enter and exit both animate without a motion library.
+// Keep both icons in the tree and cross-fade with composite-only opacity + scale
+// (no per-frame blur filter). Under Reduce Motion, degrade to a pure opacity fade.
 
 struct ContextualIconSwap: View {
     var isActive: Bool
@@ -11,22 +11,25 @@ struct ContextualIconSwap: View {
     var inactiveSystemName: String
     var size: CGFloat = 14
     var weight: Font.Weight = .medium
+    var activeColor: Color? = nil
+    var inactiveColor: Color? = nil
 
     var body: some View {
+        let reduceMotion = MotionPreference.reduceMotion
         ZStack {
             Image(systemName: activeSystemName)
                 .font(.system(size: size, weight: weight))
+                .foregroundStyle(activeColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
                 .opacity(isActive ? 1 : 0)
-                .scaleEffect(isActive ? 1 : 0.25)
-                .blur(radius: isActive ? 0 : 4)
+                .scaleEffect(reduceMotion ? 1 : (isActive ? 1 : 0.6))
 
             Image(systemName: inactiveSystemName)
                 .font(.system(size: size, weight: weight))
+                .foregroundStyle(inactiveColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
                 .opacity(isActive ? 0 : 1)
-                .scaleEffect(isActive ? 0.25 : 1)
-                .blur(radius: isActive ? 4 : 0)
+                .scaleEffect(reduceMotion ? 1 : (isActive ? 0.6 : 1))
         }
-        .animation(AstryxMotion.icon, value: isActive)
+        .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: isActive)
         .accessibilityHidden(true)
     }
 }
@@ -115,8 +118,9 @@ struct QuietIconButtonStyle: ButtonStyle {
     var isStatic: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let shouldScale = !isStatic && !MotionPreference.reduceMotion && configuration.isPressed
         configuration.label
-            .scaleEffect((!isStatic && configuration.isPressed) ? 0.96 : 1)
+            .scaleEffect(shouldScale ? 0.96 : 1)
             .animation(AstryxMotion.press, value: configuration.isPressed)
             .contentShape(Rectangle())
     }
