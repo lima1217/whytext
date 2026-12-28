@@ -13,6 +13,7 @@ import WhyTextCore
 /// `WHYTEXT_SNAPSHOT_PANES=providers,panel,bubble` (settings pane raw values, plus `panel`
 /// for the result panel states and `bubble`; unset captures everything),
 /// `WHYTEXT_SNAPSHOT_READY=1` (seed a demo API key and memory records for ready-state scent),
+/// `WHYTEXT_SNAPSHOT_EXPANDED=1` (expand `DisclosureGroup` sections in Settings panes),
 /// `WHYTEXT_SNAPSHOT_SETTLE_MS=150` (override per-capture settle wait; default 350).
 @MainActor
 enum UISnapshotHarness {
@@ -21,6 +22,8 @@ enum UISnapshotHarness {
     }
 
     static var isActive: Bool { outputDirectory != nil }
+
+    static var expandsDisclosures: Bool { isActive && env["WHYTEXT_SNAPSHOT_EXPANDED"] == "1" }
 
     private static var env: [String: String] { ProcessInfo.processInfo.environment }
 

@@ -338,7 +338,7 @@ private struct ProviderDetailView: View {
         .onAppear {
             apiKeyDraft = loadAPIKey()
             connectivityReport = nil
-            showsConnectionDetails = shouldExpandConnectionDetailsByDefault
+            showsConnectionDetails = UISnapshotHarness.expandsDisclosures || shouldExpandConnectionDetailsByDefault
         }
         .onChange(of: apiKeyDraft) { newValue in
             resetConnectivityTest()

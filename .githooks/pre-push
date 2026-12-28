@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Full local verification before pushing; enable with: git config core.hooksPath .githooks
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+exec ./scripts/check.sh

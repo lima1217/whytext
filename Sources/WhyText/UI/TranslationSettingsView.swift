@@ -3,8 +3,8 @@ import WhyTextCore
 
 struct TranslationSettingsView: View {
     @EnvironmentObject private var appModel: AppModel
-    @State private var showsPrompts = false
-    @State private var showsTransferOptions = false
+    @State private var showsPrompts = UISnapshotHarness.expandsDisclosures
+    @State private var showsTransferOptions = UISnapshotHarness.expandsDisclosures
     @State private var confirmingReset = false
 
     private static let characterLimitOptions = [2000, 4000, 8000, 12000]

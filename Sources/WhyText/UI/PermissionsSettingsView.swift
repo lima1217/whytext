@@ -4,7 +4,7 @@ import WhyTextCore
 
 struct PermissionsSettingsView: View {
     @EnvironmentObject private var appModel: AppModel
-    @State private var showsTroubleshooting = false
+    @State private var showsTroubleshooting = UISnapshotHarness.expandsDisclosures
     @State private var accessibilityTrusted = false
     @State private var screenRecordingGranted = false
 

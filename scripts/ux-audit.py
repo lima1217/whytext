@@ -37,7 +37,7 @@ SETTINGS_FILES = sorted(
 SURFACES = {
     "Settings (all panes share chrome)": SETTINGS_FILES,
     "Floating panel": ["UI/FloatingPanelView.swift", "UI/DesignControls.swift"],
-    "Selection bubble": ["Services/SelectionBubbleController.swift"],
+    "Selection bubble": ["Services/SelectionBubbleController.swift", "UI/DesignControls.swift"],
 }
 
 TEXT_ICON_HINT = re.compile(r"Image\(systemName|chevron|symbol", re.I)

@@ -93,7 +93,7 @@ From 0.4.1 on, when a new version is available the menu bar shows **Update to x.
 ## Getting Started
 
 1. Open **WhyText → Settings…** from the menu bar.
-2. Under **Shortcuts**, set your global hotkey.
+2. Under **General**, set your global hotkey.
 3. Under **Permissions**, grant **Accessibility** permission. WhyText needs it to read selected text.
 4. Under **Providers**, add a provider. For example, DeepSeek:
 
@@ -113,14 +113,11 @@ Settings are grouped into pages in the sidebar of the Settings window:
 
 | Page | What you can configure |
 | --- | --- |
-| General | Interface language, launch at login, and recent-results history (turn off or clear). |
-| Shortcuts | Hotkeys for translating the selection and for screenshot translation; the optional selection bubble. |
-| Translation Direction | Primary and second language for automatic direction; result panel text size. |
-| Providers | Provider profiles (Base URL, model, API format, API key) and a connectivity check. |
-| Prompts | Translation prompt template. Must contain `{{text}}`. |
-| Reading Memory | Turn recording on or off, edit or remove glossary entries, export to a Markdown folder, or clear it. |
-| Permissions | Accessibility status and selection-reading diagnostics. |
-| Updates | Daily update checks and one-click install. |
+| General | Global hotkeys (selection & screenshot), optional selection bubble, interface language, launch at login, and updates. |
+| Translation | Primary and second language for automatic direction, result text size, prompt template (`{{text}}` required), streaming, and long-text splitting. |
+| Providers | Provider profiles (Base URL, model, API format, temperature, API key) and a connectivity check. |
+| Reading Memory | Recent-results cache (toggle or clear), reading memory recording and Markdown export, and glossary management. |
+| Permissions | Accessibility and Screen Recording status, plus selection-reading diagnostics. |
 
 ## Privacy
 
