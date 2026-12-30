@@ -466,11 +466,15 @@ struct FloatingPanelTitlebarView: View {
 
     private var starButton: some View {
         let starred = appModel.isResultStarred
-        return Button(action: { appModel.toggleResultStarred() }) {
+        return TitlebarIconButton(
+            tooltip: starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"),
+            accessibilityLabel: starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"),
+            action: { appModel.toggleResultStarred() }
+        ) { isHovered in
             ZStack {
                 Image(systemName: "star")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(AstryxColor.textSecondary)
+                    .foregroundStyle(isHovered ? AstryxColor.textPrimary : AstryxColor.textSecondary)
                     .opacity(starred ? 0 : 1)
                 Image(systemName: "star.fill")
                     .font(.system(size: 12, weight: .medium))
@@ -478,11 +482,7 @@ struct FloatingPanelTitlebarView: View {
                     .opacity(starred ? 1 : 0)
             }
             .animation(AstryxMotion.quick, value: starred)
-            .titlebarIconSlot()
         }
-        .buttonStyle(.quietIcon)
-        .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
-        .accessibilityLabel(starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"))
     }
 
     private func reasoningButton(reduceMotion: Bool) -> some View {
@@ -499,28 +499,36 @@ struct FloatingPanelTitlebarView: View {
             helpText = L10n.t("用思考模型重新翻译")
         }
 
-        return Button(action: { appModel.retranslateWithReasoning() }) {
+        return TitlebarIconButton(
+            tooltip: helpText,
+            accessibilityLabel: L10n.t("用思考模型重新翻译"),
+            isEnabled: enabled,
+            action: { appModel.retranslateWithReasoning() }
+        ) { isHovered in
             ReasoningTitlebarIcon(
                 usedReasoning: usedReasoning,
                 isThinking: isThinking,
                 isEnabled: enabled,
+                isHovered: isHovered,
                 reduceMotion: reduceMotion
             )
-            .titlebarIconSlot()
         }
-        .buttonStyle(.quietIcon)
-        .disabled(!enabled)
-        .help(helpText)
-        .accessibilityLabel(L10n.t("用思考模型重新翻译"))
     }
 
     private func copyButton(reduceMotion: Bool) -> some View {
         let enabled = appModel.panelState.canCopyResult
-        return Button(action: copyResult) {
+        return TitlebarIconButton(
+            tooltip: didCopy ? L10n.t("已复制") : L10n.t("复制"),
+            accessibilityLabel: didCopy ? L10n.t("已复制") : L10n.t("复制结果"),
+            isEnabled: enabled,
+            action: copyResult
+        ) { isHovered in
             ZStack {
                 CopyGlyph()
                     .stroke(
-                        enabled ? AstryxColor.textSecondary : AstryxColor.textDisabled,
+                        enabled
+                            ? (isHovered ? AstryxColor.textPrimary : AstryxColor.textSecondary)
+                            : AstryxColor.textDisabled,
                         style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
                     )
                     .frame(width: 11, height: 12)
@@ -534,20 +542,19 @@ struct FloatingPanelTitlebarView: View {
                     .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.88))
             }
             .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: didCopy)
-            .titlebarIconSlot()
         }
-        .buttonStyle(.quietIcon)
-        .disabled(!enabled)
-        .help(didCopy ? L10n.t("已复制") : L10n.t("复制"))
-        .accessibilityLabel(didCopy ? L10n.t("已复制") : L10n.t("复制结果"))
     }
 
     private func pinButton(pinned: Bool, reduceMotion: Bool) -> some View {
-        Button(action: { appModel.togglePanelPinned() }) {
+        TitlebarIconButton(
+            tooltip: pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"),
+            accessibilityLabel: pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"),
+            action: { appModel.togglePanelPinned() }
+        ) { isHovered in
             ZStack {
                 Image(systemName: "pin")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(AstryxColor.textSecondary)
+                    .foregroundStyle(isHovered ? AstryxColor.textPrimary : AstryxColor.textSecondary)
                     .opacity(pinned ? 0 : 1)
 
                 Image(systemName: "pin.fill")
@@ -557,11 +564,7 @@ struct FloatingPanelTitlebarView: View {
             }
             .rotationEffect(.degrees(pinned ? 0 : 45))
             .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
-            .titlebarIconSlot()
         }
-        .buttonStyle(.quietIcon)
-        .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
-        .accessibilityLabel(pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"))
     }
 
     private func copyResult() {
@@ -580,6 +583,94 @@ struct FloatingPanelTitlebarView: View {
         copyResetTask?.cancel()
         copyResetTask = nil
         didCopy = false
+    }
+}
+
+/// Titlebar icon button with active-always hover plate, glyph highlight, press feedback,
+/// and a floating tooltip that works even while WhyText stays inactive in the background.
+private struct TitlebarIconButton<Icon: View>: View {
+    var tooltip: String
+    var accessibilityLabel: String
+    var isEnabled: Bool = true
+    var action: () -> Void
+    @ViewBuilder var icon: (_ isHovered: Bool) -> Icon
+
+    @State private var isHovered = false
+    @State private var tooltipToken = UUID()
+    @State private var anchorScreenRect: NSRect = .zero
+    @State private var windowAppearance: NSAppearance?
+
+    var body: some View {
+        let showsHoverChrome = isHovered && isEnabled
+
+        Button(action: action) {
+            icon(showsHoverChrome)
+                .frame(width: 26, height: 24)
+        }
+        .buttonStyle(TitlebarIconButtonStyle(isHovered: showsHoverChrome, isEnabled: isEnabled))
+        .disabled(!isEnabled)
+        .background(
+            ActiveAlwaysHoverTracker { hovering, screenRect, appearance in
+                isHovered = hovering
+                if let screenRect {
+                    anchorScreenRect = screenRect
+                }
+                windowAppearance = appearance
+                if hovering, let screenRect {
+                    PanelTooltipController.shared.hoverEntered(
+                        token: tooltipToken,
+                        text: tooltip,
+                        anchorRect: screenRect,
+                        appearance: appearance
+                    )
+                } else {
+                    PanelTooltipController.shared.hoverExited(token: tooltipToken)
+                }
+            }
+        )
+        .onChange(of: tooltip) { newTooltip in
+            guard isHovered, anchorScreenRect != .zero else { return }
+            PanelTooltipController.shared.update(
+                token: tooltipToken,
+                text: newTooltip,
+                anchorRect: anchorScreenRect,
+                appearance: windowAppearance
+            )
+        }
+        .onDisappear {
+            isHovered = false
+            PanelTooltipController.shared.hoverExited(token: tooltipToken)
+        }
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint(tooltip == accessibilityLabel ? "" : tooltip)
+    }
+}
+
+private struct TitlebarIconButtonStyle: ButtonStyle {
+    var isHovered: Bool
+    var isEnabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed && isEnabled
+        let shouldScale = !MotionPreference.reduceMotion && isPressed
+        let fill: Color = isPressed
+            ? AstryxColor.overlayPressed
+            : (isHovered ? AstryxColor.titlebarHover : .clear)
+        let ring: Color = (isHovered || isPressed) ? AstryxColor.outlineRingHover : .clear
+
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
+                    .fill(fill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.element, style: .continuous)
+                    .strokeBorder(ring, lineWidth: 0.5)
+            )
+            .scaleEffect(shouldScale ? 0.96 : 1)
+            .animation(AstryxMotion.quick, value: isHovered)
+            .animation(AstryxMotion.press, value: isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
     }
 }
 
@@ -623,6 +714,7 @@ private struct ReasoningTitlebarIcon: View {
     var usedReasoning: Bool
     var isThinking: Bool
     var isEnabled: Bool
+    var isHovered: Bool
     var reduceMotion: Bool
 
     @State private var pulseDimmed = false
@@ -631,7 +723,11 @@ private struct ReasoningTitlebarIcon: View {
         ZStack {
             Image(systemName: "lightbulb")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
+                .foregroundStyle(
+                    isEnabled
+                        ? (isHovered ? AstryxColor.textPrimary : AstryxColor.textSecondary)
+                        : AstryxColor.textDisabled
+                )
                 .opacity(usedReasoning ? 0 : 1)
                 .scaleEffect(reduceMotion ? 1 : (usedReasoning ? 0.90 : 1))
 
@@ -665,13 +761,6 @@ private struct ReasoningTitlebarIcon: View {
 }
 
 private extension View {
-    /// Uniform 26×24 hit target and quiet warm hover plate for titlebar icon buttons.
-    func titlebarIconSlot() -> some View {
-        frame(width: 26, height: 24)
-            .quietButtonHover(cornerRadius: Radius.element)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
-    }
-
     /// Shared frame and hover chrome for the panel's icon buttons.
     func panelIconButton() -> some View {
         frame(width: 28, height: 28)

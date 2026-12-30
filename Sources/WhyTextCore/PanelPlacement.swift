@@ -82,6 +82,37 @@ public struct PanelPlacement: Equatable, Sendable {
     }
 }
 
+/// Positions a floating tooltip above a titlebar button (clear of both the macOS
+/// pointer tail and the panel body), flipping below when the top edge is cramped,
+/// and clamping horizontally within the screen's visible frame.
+public enum PanelTooltipPlacement {
+    public static func frame(
+        for size: CGSize,
+        anchor: CGRect,
+        visibleFrame: CGRect,
+        gap: CGFloat = 6,
+        margin: CGFloat = 6
+    ) -> CGRect {
+        let width = min(size.width, max(0, visibleFrame.width - margin * 2))
+        let height = size.height
+        let minX = visibleFrame.minX + margin
+        let maxX = max(minX, visibleFrame.maxX - margin - width)
+        let x = min(max(round(anchor.midX - width / 2), minX), maxX)
+
+        let aboveY = round(anchor.maxY + gap)
+        let maxY = visibleFrame.maxY - margin
+        let y: CGFloat
+        if aboveY + height <= maxY {
+            y = aboveY
+        } else {
+            let belowY = round(anchor.minY - height - gap)
+            y = max(visibleFrame.minY + margin, belowY)
+        }
+
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+}
+
 /// Accessibility reports rectangles with a top-left origin on the primary screen;
 /// AppKit windows use a bottom-left origin.
 public enum AXGeometry {

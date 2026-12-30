@@ -57,6 +57,7 @@ Run through applicable items before installing a local build into `/Applications
 
 - Select text in a native AppKit text view (e.g., TextEdit) and trigger the hotkey; repeat in a browser (WebKit/Chromium).
 - Title bar displays result actions (Star for short terms, Reasoning re-translate, Copy) beside Pin on the trailing edge. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
+- Hovering the trailing title bar buttons while the host app remains active shows a warm rounded hover plate with brighter icon ink and displays a floating tooltip above each button (flipping below near the top screen edge, switching immediately when gliding between sibling buttons, updating live on click, and still explaining disabled states such as 模型正在思考…).
 - Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
 - Expand 原文 and confirm the panel grows smoothly; collapse it back.
 - Submit a multi-turn follow-up question (`Return` sends, `Esc` dismisses); confirm the answer retains prior turns as conversation context and Copy includes follow-up output.

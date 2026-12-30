@@ -95,6 +95,8 @@ enum AstryxColor {
 
     // Overlays / fills
     static let overlayHover = Color.dynamic(light: "#3C28140D", dark: "#FFF5E60D")
+    /// Slightly stronger warm plate for titlebar icon buttons over `floatingBackground`.
+    static let titlebarHover = Color.dynamic(light: "#3C281417", dark: "#FFF5E61A")
     static let overlayPressed = Color.dynamic(light: "#3C28141A", dark: "#FFF5E61A")
     /// Scroll indicator knob in the result panel (`ThinScroller`).
     static let scrollerKnob = Color.dynamic(light: "#3C281452", dark: "#FFF5E647")

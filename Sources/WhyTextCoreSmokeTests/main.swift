@@ -659,6 +659,24 @@ enum WhyTextCoreSmokeTests {
         let origin = below.origin(for: CGSize(width: 300, height: 120), emergingFrom: bubble)
         expect(origin == CGPoint(x: 470, y: 523 - 120), "emerging from the bubble lines up with its top-left")
 
+        // Tooltip placement: centered above the titlebar button, flipping below near top edge, clamping horizontally.
+        let buttonAnchor = CGRect(x: 700, y: 500, width: 26, height: 24)
+        let tipSize = CGSize(width: 120, height: 24)
+        let tipAbove = PanelTooltipPlacement.frame(for: tipSize, anchor: buttonAnchor, visibleFrame: screen)
+        expect(tipAbove == CGRect(x: 653, y: 530, width: 120, height: 24), "tooltip centers above the button with 6pt gap")
+
+        let nearTopButton = CGRect(x: 700, y: 868, width: 26, height: 24)
+        let tipBelow = PanelTooltipPlacement.frame(for: tipSize, anchor: nearTopButton, visibleFrame: screen)
+        expect(tipBelow == CGRect(x: 653, y: 838, width: 120, height: 24), "tooltip flips below when top edge is cramped")
+
+        let rightEdgeButton = CGRect(x: 1410, y: 500, width: 26, height: 24)
+        let tipClampedRight = PanelTooltipPlacement.frame(for: tipSize, anchor: rightEdgeButton, visibleFrame: screen)
+        expect(tipClampedRight.maxX == 1434 && tipClampedRight.minY == 530, "tooltip clamps horizontally inside right visible margin")
+
+        let leftEdgeButton = CGRect(x: 4, y: 500, width: 26, height: 24)
+        let tipClampedLeft = PanelTooltipPlacement.frame(for: tipSize, anchor: leftEdgeButton, visibleFrame: screen)
+        expect(tipClampedLeft.minX == 6 && tipClampedLeft.minY == 530, "tooltip clamps horizontally inside left visible margin")
+
         // AX: top-left origin on the primary screen.
         let screens = [screen, CGRect(x: 1440, y: 0, width: 1920, height: 1080)]
         let ax = CGRect(x: 400, y: 382, width: 60, height: 18)

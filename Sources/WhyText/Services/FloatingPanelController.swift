@@ -42,6 +42,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     ) {
         presentationID += 1
         isClosingProgrammatically = false
+        PanelTooltipController.shared.dismissAll()
 
         let hostingView = NSHostingView(rootView: AnyView(content()))
         prepareHostingView(hostingView)
@@ -98,6 +99,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.delegate = self
         configureWindowButtons(panel)
         return panel
@@ -165,12 +167,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         guard abs(target.width - frame.width) > 1 || abs(target.height - frame.height) > 1
             || abs(target.minY - frame.minY) > 1 else { return }
         targetFrame = frame
+        PanelTooltipController.shared.dismissAll()
         // Glide, even mid-present: the animation retargets instead of waiting.
         PanelChromeMotion.resize(panel: panel, to: frame)
     }
 
     func close() {
         removeOutsideClickMonitor()
+        PanelTooltipController.shared.dismissAll()
         guard let panel, !isClosingProgrammatically else { return }
 
         presentationID += 1
@@ -201,6 +205,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let wasClosingProgrammatically = isClosingProgrammatically
         isClosingProgrammatically = false
         removeOutsideClickMonitor()
+        PanelTooltipController.shared.dismissAll()
         panel = nil
         titlebarAccessory = nil
         titlebarHostingView = nil
@@ -214,6 +219,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     /// Only user drags send this; programmatic frame changes don't.
     func windowWillMove(_ notification: Notification) {
         isUserMoving = true
+        PanelTooltipController.shared.dismissAll()
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -227,6 +233,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
+        PanelTooltipController.shared.dismissAll()
     }
 
     func bringToFrontIfVisible() {
