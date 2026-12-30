@@ -434,21 +434,15 @@ struct FloatingPanelTitlebarView: View {
 
         HStack(spacing: Spacing.x1) {
             if showsResultActions {
-                HStack(spacing: Spacing.x1) {
-                    if appModel.canStarResult {
-                        starButton
-                            .transition(.opacity)
-                    }
-
-                    reasoningButton(reduceMotion: reduceMotion)
-                    copyButton(reduceMotion: reduceMotion)
+                if appModel.canStarResult {
+                    starButton
+                        .transition(.opacity)
                 }
-                .transition(.opacity)
 
-                Capsule(style: .continuous)
-                    .fill(AstryxColor.borderEmphasized.opacity(0.65))
-                    .frame(width: 1, height: 12)
-                    .accessibilityHidden(true)
+                reasoningButton(reduceMotion: reduceMotion)
+                    .transition(.opacity)
+
+                copyButton(reduceMotion: reduceMotion)
                     .transition(.opacity)
             }
 
@@ -524,17 +518,20 @@ struct FloatingPanelTitlebarView: View {
         let enabled = appModel.panelState.canCopyResult
         return Button(action: copyResult) {
             ZStack {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(enabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
+                CopyGlyph()
+                    .stroke(
+                        enabled ? AstryxColor.textSecondary : AstryxColor.textDisabled,
+                        style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
+                    )
+                    .frame(width: 11, height: 12)
                     .opacity(didCopy ? 0 : 1)
-                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 0.72 : 1))
+                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 0.88 : 1))
 
                 Image(systemName: "checkmark")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(AstryxColor.accent)
                     .opacity(didCopy ? 1 : 0)
-                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.72))
+                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.88))
             }
             .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: didCopy)
             .titlebarIconSlot()
@@ -586,8 +583,42 @@ struct FloatingPanelTitlebarView: View {
     }
 }
 
-/// Reasoning glyph for the panel titlebar: calm warm-gray at rest, accented when the
-/// result used reasoning, and gently pulsing while a reasoning run is in flight.
+/// Minimal two-sheet copy icon: a portrait rounded rectangle in front of an open
+/// bottom-left L-stroke, matching medium SF Symbol optical weight.
+private struct CopyGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let radius = min(w, h) * 0.14
+
+        // Front rounded rectangle (top-right).
+        let front = CGRect(
+            x: rect.minX + w * 0.30,
+            y: rect.minY + h * 0.05,
+            width: w * 0.65,
+            height: h * 0.70
+        )
+        var path = Path(roundedRect: front, cornerRadius: radius, style: .continuous)
+
+        // Back open L-stroke (bottom-left).
+        let leftX = rect.minX + w * 0.05
+        let topY = rect.minY + h * 0.25
+        let bottomY = rect.minY + h * 0.95
+        let rightX = rect.minX + w * 0.68
+
+        path.move(to: CGPoint(x: leftX, y: topY))
+        path.addLine(to: CGPoint(x: leftX, y: bottomY - radius))
+        path.addQuadCurve(
+            to: CGPoint(x: leftX + radius, y: bottomY),
+            control: CGPoint(x: leftX, y: bottomY)
+        )
+        path.addLine(to: CGPoint(x: rightX, y: bottomY))
+        return path
+    }
+}
+
+/// Reasoning glyph for the panel titlebar: outline lightbulb at rest, filled accent
+/// lightbulb when reasoning was used, and gently pulsing while a reasoning run is in flight.
 private struct ReasoningTitlebarIcon: View {
     var usedReasoning: Bool
     var isThinking: Bool
@@ -597,26 +628,28 @@ private struct ReasoningTitlebarIcon: View {
     @State private var pulseDimmed = false
 
     var body: some View {
-        Image(systemName: "brain")
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(iconColor)
-            .opacity(iconOpacity)
-            .animation(AstryxMotion.quick, value: usedReasoning)
-            .animation(AstryxMotion.quick, value: isEnabled)
-            .onAppear { updatePulse() }
-            .onChange(of: isThinking) { _ in updatePulse() }
-    }
+        ZStack {
+            Image(systemName: "lightbulb")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
+                .opacity(usedReasoning ? 0 : 1)
+                .scaleEffect(reduceMotion ? 1 : (usedReasoning ? 0.90 : 1))
 
-    private var iconColor: Color {
-        if usedReasoning {
-            return AstryxColor.accent
+            Image(systemName: "lightbulb.fill")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(AstryxColor.accent)
+                .opacity(usedReasoning ? activeOpacity : 0)
+                .scaleEffect(reduceMotion ? 1 : (usedReasoning ? 1 : 0.90))
         }
-        return isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled
+        .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: usedReasoning)
+        .animation(AstryxMotion.quick, value: isEnabled)
+        .onAppear { updatePulse() }
+        .onChange(of: isThinking) { _ in updatePulse() }
     }
 
-    private var iconOpacity: Double {
+    private var activeOpacity: Double {
         guard isThinking else { return 1 }
-        return reduceMotion ? 0.85 : (pulseDimmed ? 0.4 : 1.0)
+        return reduceMotion ? 0.85 : (pulseDimmed ? 0.45 : 1.0)
     }
 
     private func updatePulse() {

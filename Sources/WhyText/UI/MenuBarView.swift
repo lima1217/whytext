@@ -55,7 +55,7 @@ struct MenuBarView: View {
         }
 
         Toggle(isOn: $appModel.settingsStore.enableTranslationReasoning) {
-            Label(L10n.t("翻译推理模式"), systemImage: "brain")
+            Label(L10n.t("翻译推理模式"), systemImage: "lightbulb")
         }
 
         if appModel.hasUsableProvider {
