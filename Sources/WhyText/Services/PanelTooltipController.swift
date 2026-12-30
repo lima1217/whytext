@@ -10,6 +10,8 @@ import WhyTextCore
 final class PanelTooltipController {
     static let shared = PanelTooltipController()
 
+    static let maxTooltipWidth: CGFloat = 320
+
     private var panel: NSPanel?
     private var hostingView: NSHostingView<PanelTooltipContent>?
     private var activeToken: UUID?
@@ -21,10 +23,27 @@ final class PanelTooltipController {
 
     /// Brief cold-enter delay so sweeping across the titlebar to drag or close
     /// doesn't flash tooltips, while gliding between sibling buttons is instant.
-    private let showDelayNanoseconds: UInt64 = 320_000_000
+    private let showDelayNanoseconds: UInt64
     private let warmHandoffWindow: TimeInterval = 0.25
 
-    private init() {}
+    init(showDelayNanoseconds: UInt64 = 320_000_000) {
+        self.showDelayNanoseconds = showDelayNanoseconds
+    }
+
+    var hasActiveHover: Bool { activeToken != nil }
+    var activeTooltipText: String { activeToken != nil ? currentText : "" }
+    var isTooltipVisible: Bool { panel?.isVisible == true }
+
+    static func measuredSize(
+        for text: String,
+        maxWidth: CGFloat = maxTooltipWidth,
+        appearance: NSAppearance? = nil
+    ) -> NSSize {
+        let hostingView = NSHostingView(rootView: PanelTooltipContent(text: text))
+        hostingView.sizingOptions = [.intrinsicContentSize]
+        hostingView.appearance = appearance
+        return fittedSize(in: hostingView, text: text, maxWidth: maxWidth)
+    }
 
     func hoverEntered(
         token: UUID,
@@ -104,17 +123,14 @@ final class PanelTooltipController {
     }
 
     private func presentCurrent(animated: Bool) {
-        let maxTooltipWidth: CGFloat = 320
-        let content = PanelTooltipContent(text: currentText)
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
         let hostingView: NSHostingView<PanelTooltipContent>
         if let existing = self.hostingView {
-            existing.rootView = content
             hostingView = existing
         } else {
-            let created = NSHostingView(rootView: content)
+            let created = NSHostingView(rootView: PanelTooltipContent(text: currentText))
             created.wantsLayer = true
             created.layer?.backgroundColor = NSColor.clear.cgColor
             created.sizingOptions = [.intrinsicContentSize]
@@ -125,19 +141,12 @@ final class PanelTooltipController {
 
         panel.appearance = currentAppearance
         hostingView.appearance = currentAppearance
-        hostingView.invalidateIntrinsicContentSize()
-        hostingView.layoutSubtreeIfNeeded()
 
-        var size = hostingView.fittingSize
-        if size.width > maxTooltipWidth {
-            hostingView.rootView = PanelTooltipContent(
-                text: currentText,
-                wrappedWidth: maxTooltipWidth - Spacing.x2 * 2
-            )
-            hostingView.invalidateIntrinsicContentSize()
-            hostingView.layoutSubtreeIfNeeded()
-            size = hostingView.fittingSize
-        }
+        let size = Self.fittedSize(
+            in: hostingView,
+            text: currentText,
+            maxWidth: Self.maxTooltipWidth
+        )
         guard size.width > 0, size.height > 0 else { return }
 
         let anchorCenter = NSPoint(x: currentAnchor.midX, y: currentAnchor.midY)
@@ -166,6 +175,28 @@ final class PanelTooltipController {
             panel.alphaValue = 1
             panel.orderFrontRegardless()
         }
+    }
+
+    private static func fittedSize(
+        in hostingView: NSHostingView<PanelTooltipContent>,
+        text: String,
+        maxWidth: CGFloat
+    ) -> NSSize {
+        hostingView.rootView = PanelTooltipContent(text: text)
+        hostingView.invalidateIntrinsicContentSize()
+        hostingView.layoutSubtreeIfNeeded()
+
+        var size = hostingView.fittingSize
+        if size.width > maxWidth {
+            hostingView.rootView = PanelTooltipContent(
+                text: text,
+                wrappedWidth: maxWidth - Spacing.x2 * 2
+            )
+            hostingView.invalidateIntrinsicContentSize()
+            hostingView.layoutSubtreeIfNeeded()
+            size = hostingView.fittingSize
+        }
+        return size
     }
 
     private func makePanel() -> NSPanel {
@@ -292,5 +323,17 @@ struct ActiveAlwaysHoverTracker: NSViewRepresentable {
             let rectInWindow = convert(bounds, to: nil)
             return window.convertToScreen(rectInWindow)
         }
+    }
+}
+
+extension View {
+    /// Hover tracking backed by `NSTrackingArea(.activeAlways)` so hover feedback works
+    /// reliably inside `.nonactivatingPanel` windows even while WhyText stays inactive.
+    func onActiveAlwaysHover(_ perform: @escaping @MainActor (Bool) -> Void) -> some View {
+        background(
+            ActiveAlwaysHoverTracker { hovering, _, _ in
+                perform(hovering)
+            }
+        )
     }
 }

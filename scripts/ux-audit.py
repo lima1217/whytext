@@ -38,7 +38,7 @@ SETTINGS_FILES = sorted(
 
 SURFACES = {
     "Settings (all panes share chrome)": SETTINGS_FILES,
-    "Floating panel": ["UI/FloatingPanelView.swift", "UI/DesignControls.swift"],
+    "Floating panel": ["UI/FloatingPanelView.swift", "UI/DesignControls.swift", "Services/PanelTooltipController.swift"],
     "Selection bubble": ["Services/SelectionBubbleController.swift", "UI/DesignControls.swift"],
 }
 
@@ -230,6 +230,60 @@ def main(verbose: bool = False):
         emit(f"- {label}: {len(hits)}")
         for h in hits:
             emit(f"  ! {h}")
+    emit()
+
+    emit("## Non-activating panel hover & tooltip invariants\n")
+    # SwiftUI's `.onHover` stops firing when WhyText stays inactive (`.nonactivatingPanel`),
+    # native tooltips are suppressed unless `allowsToolTipsWhenApplicationIsInactive = true`,
+    # and `.help(...)` inside `NSTitlebarAccessoryViewController` fails on inactive/disabled buttons.
+    floating_hover_files = [
+        "UI/FloatingPanelView.swift",
+        "Services/SelectionBubbleController.swift",
+        "UI/DesignControls.swift",
+        "Services/PanelTooltipController.swift",
+    ]
+    raw_on_hover_hits = []
+    for rel in floating_hover_files:
+        path = UI / rel
+        for i, line in enumerate(path.read_text().splitlines(), 1):
+            if not line.strip().startswith("//") and re.search(r"\.onHover\b", line):
+                raw_on_hover_hits.append(f"{path.relative_to(ROOT)}:{i}  {line.strip()[:90]}")
+    violations += len(raw_on_hover_hits)
+    emit(f"- raw `.onHover` in non-activating panel / shared control files (use `onActiveAlwaysHover`): {len(raw_on_hover_hits)}")
+    for h in raw_on_hover_hits:
+        emit(f"  ! {h}")
+
+    missing_inactive_tooltips = []
+    for path in sorted(UI.rglob("*.swift")):
+        src = path.read_text()
+        if ".nonactivatingPanel" in src and "ignoresMouseEvents = true" not in src:
+            if "allowsToolTipsWhenApplicationIsInactive = true" not in src:
+                missing_inactive_tooltips.append(str(path.relative_to(ROOT)))
+    violations += len(missing_inactive_tooltips)
+    emit(f"- interactive `.nonactivatingPanel` missing `allowsToolTipsWhenApplicationIsInactive = true`: {len(missing_inactive_tooltips)}")
+    for h in missing_inactive_tooltips:
+        emit(f"  ! {h}")
+
+    titlebar_help_hits = []
+    panel_path = UI / "UI/FloatingPanelView.swift"
+    panel_lines = panel_path.read_text().splitlines()
+    idx = 0
+    while idx < len(panel_lines):
+        if re.search(r"\bstruct\s+FloatingPanelTitlebarView\b", panel_lines[idx]):
+            depth = panel_lines[idx].count("{") - panel_lines[idx].count("}")
+            idx += 1
+            while idx < len(panel_lines) and depth > 0:
+                line = panel_lines[idx]
+                depth += line.count("{") - line.count("}")
+                if not line.strip().startswith("//") and re.search(r"\.help\(", line):
+                    titlebar_help_hits.append(f"{panel_path.relative_to(ROOT)}:{idx + 1}  {line.strip()[:90]}")
+                idx += 1
+        else:
+            idx += 1
+    violations += len(titlebar_help_hits)
+    emit(f"- raw `.help(...)` in `FloatingPanelTitlebarView` (use `TitlebarIconButton` + `PanelTooltipController`): {len(titlebar_help_hits)}")
+    for h in titlebar_help_hits:
+        emit(f"  ! {h}")
     emit()
 
     emit("## SwiftUI Form layout smells\n")

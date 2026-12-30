@@ -1,6 +1,6 @@
 # Coding standards
 
-Semantic review rubric for UI and copy diffs. Static lint and invariant checks live in automation instead: `scripts/ux-audit.py` (type-scale tokens, color tokens, WCAG 2.1 AA contrast, banned `NSVisualEffectView`/SwiftUI `Material` APIs, typographic style justifications, Foundation formatters) and `WhyTextCoreSmokeTests` (locale key parity and format-specifier parity). Apply every rule below to every changed line of UI code and microcopy; section numbers refer to `docs/design/guidelines.md`.
+Semantic review rubric for UI and copy diffs. Static lint and invariant checks live in automation instead: `scripts/ux-audit.py` (type-scale tokens, color tokens, WCAG 2.1 AA contrast, banned `NSVisualEffectView`/SwiftUI `Material` APIs, typographic style justifications, Foundation formatters, and non-activating panel hover/tooltip invariants) and `WhyTextCoreSmokeTests` (locale key parity and format-specifier parity). Apply every rule below to every changed line of UI code and microcopy; section numbers refer to `docs/design/guidelines.md`.
 
 ## Microcopy & Localization
 
@@ -14,6 +14,7 @@ Semantic review rubric for UI and copy diffs. Static lint and invariant checks l
 - **Destructive-action confirmation only**: present a modal confirmation alert strictly for irreversible loss of user-authored data (§7). Execute reversible or low-cost actions immediately without confirmation friction.
 - **Progressive disclosure with live state summaries**: encapsulate infrequent or power-user settings (prompt templates, raw base URLs/wire protocols, Accessibility diagnostics) inside a `DisclosureGroup` whose header surfaces a compact summary of the active configuration so state stays scannable while collapsed.
 - **Exhaustive UI state coverage**: every new view or flow handles empty, loading, error, and missing-TCC-permission states, or documents in the diff why a state is unreachable.
+- **Non-activating panel hover & tooltips**: never use SwiftUI `.onHover` in `.nonactivatingPanel` surfaces or shared controls embedded in them — use `onActiveAlwaysHover` / `ActiveAlwaysHoverTracker` (`NSTrackingArea` with `.activeAlways`). Every interactive `.nonactivatingPanel` must set `allowsToolTipsWhenApplicationIsInactive = true`; titlebar accessory icon buttons must use `TitlebarIconButton` + `PanelTooltipController` (never raw `.help(...)`) so hover feedback and tooltips work while the host app stays active and over disabled states.
 
 ## Persistence Backward Compatibility
 

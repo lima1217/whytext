@@ -63,6 +63,7 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.contentView = hostingView
         panel.delegate = self
 
@@ -247,7 +248,7 @@ struct SelectionBubbleBar: View {
         // follows the rounded alpha instead of the rectangular window bounds.
         .scaleEffect(appeared || MotionPreference.reduceMotion ? 1.0 : 0.94)
         .opacity(appeared || MotionPreference.reduceMotion ? 1 : 0)
-        .onHover { onHoverChange($0) }
+        .onActiveAlwaysHover { onHoverChange($0) }
         .onAppear {
             guard !MotionPreference.reduceMotion else {
                 appeared = true

@@ -99,7 +99,7 @@ private struct QuietButtonBody: View {
             .animation(AstryxMotion.press, value: configuration.isPressed)
             .animation(AstryxMotion.quick, value: isHovering)
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .onHover { isHovering = $0 }
+            .onActiveAlwaysHover { isHovering = $0 }
     }
 
     private var fillColor: Color {
@@ -169,7 +169,7 @@ private struct QuietButtonHover: ViewModifier {
                     .fill(AstryxColor.overlayHover)
                     .opacity(isHovering && isEnabled ? 1 : 0)
             )
-            .onHover { isHovering = $0 }
+            .onActiveAlwaysHover { isHovering = $0 }
             .animation(AstryxMotion.quick, value: isHovering)
     }
 }

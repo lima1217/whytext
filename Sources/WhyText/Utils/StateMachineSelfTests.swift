@@ -18,6 +18,7 @@ public enum StateMachineSelfTests {
         try await testTranslationReasoningModePayloadsAndIsolation()
         testPanelTitlebarActionAvailability()
         testMarkdownRenderingParagraphsAndLinks()
+        await testNonActivatingHoverAndTooltipInvariants()
     }
 
     // MARK: - LLMClient cancellation
@@ -918,6 +919,56 @@ public enum StateMachineSelfTests {
         expect(
             plainSinglePara.instructions?.contains("保留原文中的 Markdown 行内链接") == false,
             "plain request without links must omit link-preservation hint"
+        )
+    }
+
+    // MARK: - Non-activating hover & tooltip invariants
+
+    @MainActor
+    private static func testNonActivatingHoverAndTooltipInvariants() async {
+        // 1. ActiveAlwaysHoverTracker.HoverTrackingNSView must track hover while inactive and pass clicks through.
+        let trackingView = ActiveAlwaysHoverTracker.HoverTrackingNSView(frame: NSRect(x: 0, y: 0, width: 26, height: 24))
+        trackingView.updateTrackingAreas()
+        expect(trackingView.hitTest(NSPoint(x: 13, y: 12)) == nil, "hover tracker must pass clicks through")
+        expect(trackingView.trackingAreas.count == 1, "hover tracker installs a single tracking area")
+        if let options = trackingView.trackingAreas.first?.options {
+            expect(options.contains(.activeAlways), "hover tracker must use .activeAlways for non-activating panels")
+            expect(options.contains(.mouseEnteredAndExited), "hover tracker must observe mouse enter/exit")
+            expect(options.contains(.inVisibleRect), "hover tracker must track the visible rect")
+        }
+
+        // 2. PanelTooltipController cancels pending show on quick exit and isolates updates by token.
+        let controller = PanelTooltipController(showDelayNanoseconds: 60_000_000)
+        let firstToken = UUID()
+        let otherToken = UUID()
+        let anchor = NSRect(x: 500, y: 500, width: 26, height: 24)
+
+        controller.hoverEntered(token: firstToken, text: "复制", anchorRect: anchor, appearance: nil)
+        expect(controller.hasActiveHover && controller.activeTooltipText == "复制", "hoverEntered activates the token")
+
+        controller.update(token: otherToken, text: "已复制", anchorRect: anchor, appearance: nil)
+        expect(controller.activeTooltipText == "复制", "update ignores foreign tokens")
+
+        controller.update(token: firstToken, text: "已复制", anchorRect: anchor, appearance: nil)
+        expect(controller.activeTooltipText == "已复制", "update mutates the active token's tooltip live")
+
+        controller.hoverExited(token: firstToken)
+        expect(!controller.hasActiveHover && !controller.isTooltipVisible, "hoverExited clears active state immediately")
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        expect(!controller.isTooltipVisible, "cancelled cold-enter task must not show a stale tooltip after exit")
+
+        controller.hoverEntered(token: firstToken, text: "固定", anchorRect: anchor, appearance: nil)
+        controller.dismissAll()
+        expect(!controller.hasActiveHover && !controller.isTooltipVisible, "dismissAll resets active state and hides tooltip")
+
+        // 3. Tooltip sizing stays compact for short labels and wraps cleanly within maxTooltipWidth for long copy.
+        let shortSize = PanelTooltipController.measuredSize(for: "复制")
+        let longText = String(repeating: "Remember this rendering for future translations ", count: 3)
+        let longSize = PanelTooltipController.measuredSize(for: longText)
+        expect(shortSize.width > 0 && shortSize.width < 120, "short tooltip stays compact instead of stretching to max width")
+        expect(
+            longSize.width <= PanelTooltipController.maxTooltipWidth + 1 && longSize.height > shortSize.height,
+            "overlong tooltip wraps within maxTooltipWidth without horizontal overflow"
         )
     }
 
