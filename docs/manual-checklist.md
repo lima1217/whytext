@@ -56,12 +56,13 @@ Run through applicable items before installing a local build into `/Applications
 ## Floating Result Panel (`NSPanel`)
 
 - Select text in a native AppKit text view (e.g., TextEdit) and trigger the hotkey; repeat in a browser (WebKit/Chromium).
-- Title bar displays loading/error status badges and action buttons (Star, Pin, Copy). Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
+- Title bar displays result actions (Star for short terms, Reasoning re-translate, Copy) separated by a hairline divider from Pin on the trailing edge. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
 - Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
 - Expand 原文 and confirm the panel grows smoothly; collapse it back.
 - Submit a multi-turn follow-up question (`Return` sends, `Esc` dismisses); confirm the answer retains prior turns as conversation context and Copy includes follow-up output.
-- Verify the Copy button writes rich text (RTF/HTML preserving bold, headings, lists) into Notes/Pages with a plain-text pasteboard fallback.
-- During loading or SSE streaming, the Copy button stays adjacent to Pin in a disabled, dimmed state and re-enables once generation completes.
+- Verify the Copy button writes rich text (RTF preserving bold, headings, lists) into Notes/Pages with a plain-text pasteboard fallback, and crossfades to an accented checkmark briefly on click.
+- Click the Reasoning re-translate button (`brain`) on a standard result: confirm it re-translates with reasoning enabled, lights up in the accent color while thinking and once finished, and leaves the global 翻译推理模式 menu toggle unchanged.
+- During loading or SSE streaming, the Reasoning and Copy buttons stay adjacent to Pin in a disabled, dimmed state (with Reasoning accented while thinking) and re-enable once generation completes. In manual input or error states, only Pin appears.
 - Click outside the panel to dismiss; enable Pin, click outside, and verify the panel stays open.
 - Translate identical text twice: the second run resolves from `HistoryStore` cache immediately with 来自最近记录，未重新请求, and 重新生成 bypasses cache.
 - Translate input exceeding 4,000 grapheme clusters and confirm concurrent chunks stream in deterministic document order.

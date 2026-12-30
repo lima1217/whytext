@@ -42,6 +42,8 @@ struct PanelState: Equatable {
     var followUps: [FollowUpTurn] = []
     /// The result was restored from history instead of requested.
     var isFromHistory: Bool = false
+    /// Whether the current panel translation used reasoning/thinking mode.
+    var usedReasoning: Bool = false
     /// One panel opening; reading memory counts repeat lookups per session.
     var lookupSessionID = UUID()
     var lookupInput: LookupInput = .selection
@@ -50,6 +52,21 @@ struct PanelState: Equatable {
 
     var canAskFollowUp: Bool {
         !isLoading && !conversation.isEmpty && (errorMessage?.isEmpty ?? true)
+    }
+
+    /// Whether result-level titlebar actions (thinking re-translate, copy) should appear.
+    var showsResultTitlebarActions: Bool {
+        phase == .result && lastInputText != nil && (errorMessage?.isEmpty ?? true)
+    }
+
+    var canCopyResult: Bool {
+        !isLoading
+            && (errorMessage?.isEmpty ?? true)
+            && !resultText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canRetranslateWithReasoning: Bool {
+        !isLoading && lastInputText != nil && (errorMessage?.isEmpty ?? true)
     }
 }
 

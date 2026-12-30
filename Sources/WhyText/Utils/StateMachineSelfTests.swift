@@ -16,6 +16,7 @@ public enum StateMachineSelfTests {
         try await testReadingMemoryClearPreventsStaleLoad()
         try await testPromptRoleSeparationAndBoundarySafety()
         try await testTranslationReasoningModePayloadsAndIsolation()
+        testPanelTitlebarActionAvailability()
         testMarkdownRenderingParagraphsAndLinks()
     }
 
@@ -709,6 +710,47 @@ public enum StateMachineSelfTests {
         let loadedHistory = HistoryStore(fileURL: historyFile)
         expect(loadedHistory.entries.count == 1 && loadedHistory.entries[0].sourceText == "hello",
                "HistoryStore must skip legacy explain entries while keeping legacy translate entries")
+    }
+
+    // MARK: - Panel titlebar action availability
+
+    private static func testPanelTitlebarActionAvailability() {
+        // Manual input mode: no result actions.
+        var input = PanelState()
+        input.phase = .input
+        expect(!input.showsResultTitlebarActions, "input mode hides result titlebar actions")
+        expect(!input.canCopyResult, "input mode cannot copy")
+        expect(!input.canRetranslateWithReasoning, "input mode cannot retranslate with reasoning")
+
+        // Loading / streaming: titlebar actions stay visible but disabled so layout doesn't shift.
+        var loading = PanelState()
+        loading.phase = .result
+        loading.lastInputText = "serendipity"
+        loading.isLoading = true
+        expect(loading.showsResultTitlebarActions, "loading keeps result titlebar actions visible")
+        expect(!loading.canCopyResult, "loading disables copy")
+        expect(!loading.canRetranslateWithReasoning, "loading disables reasoning re-translate")
+
+        var streaming = loading
+        streaming.resultText = "意外"
+        expect(streaming.showsResultTitlebarActions, "streaming keeps result titlebar actions visible")
+        expect(!streaming.canCopyResult, "streaming disables copy until complete")
+        expect(!streaming.canRetranslateWithReasoning, "streaming disables reasoning re-translate until complete")
+
+        // Completed result: both copy and reasoning re-translate are enabled.
+        var finished = streaming
+        finished.isLoading = false
+        finished.resultText = "意外之喜"
+        expect(finished.showsResultTitlebarActions, "finished result shows titlebar actions")
+        expect(finished.canCopyResult, "finished result enables copy")
+        expect(finished.canRetranslateWithReasoning, "finished result enables reasoning re-translate")
+
+        // Error state: hides result actions so titlebar stays quiet next to Pin.
+        var failed = finished
+        failed.errorMessage = "请求失败"
+        expect(!failed.showsResultTitlebarActions, "error hides result titlebar actions")
+        expect(!failed.canCopyResult, "error disables copy")
+        expect(!failed.canRetranslateWithReasoning, "error disables reasoning re-translate")
     }
 
     // MARK: - Markdown paragraph & link rendering

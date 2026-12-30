@@ -424,58 +424,38 @@ struct FloatingPanelView: View {
 
 struct FloatingPanelTitlebarView: View {
     @EnvironmentObject private var appModel: AppModel
+    @State private var didCopy = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     var body: some View {
         let pinned = appModel.isPanelPinned
         let reduceMotion = MotionPreference.reduceMotion
+        let showsResultActions = appModel.panelState.showsResultTitlebarActions
 
         HStack(spacing: Spacing.x1) {
-            if appModel.canStarResult {
-                let starred = appModel.isResultStarred
-                Button(action: { appModel.toggleResultStarred() }) {
-                    ZStack {
-                        Image(systemName: "star")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(AstryxColor.textSecondary)
-                            .opacity(starred ? 0 : 1)
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(AstryxColor.accent)
-                            .opacity(starred ? 1 : 0)
+            if showsResultActions {
+                HStack(spacing: Spacing.x1) {
+                    if appModel.canStarResult {
+                        starButton
+                            .transition(.opacity)
                     }
-                    .animation(AstryxMotion.quick, value: starred)
-                    .frame(width: 26, height: 24)
-                    .quietButtonHover(cornerRadius: Radius.element)
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+
+                    reasoningButton(reduceMotion: reduceMotion)
+                    copyButton(reduceMotion: reduceMotion)
                 }
-                .buttonStyle(.quietIcon)
-                .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
-                .accessibilityLabel(starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"))
                 .transition(.opacity)
+
+                Capsule(style: .continuous)
+                    .fill(AstryxColor.borderEmphasized.opacity(0.65))
+                    .frame(width: 1, height: 12)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
 
-            Button(action: { appModel.togglePanelPinned() }) {
-                ZStack {
-                    Image(systemName: "pin")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(AstryxColor.textSecondary)
-                        .opacity(pinned ? 0 : 1)
-
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(AstryxColor.accent)
-                        .opacity(pinned ? 1 : 0)
-                }
-                .rotationEffect(.degrees(pinned ? 0 : 45))
-                .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
-                .frame(width: 26, height: 24)
-                .quietButtonHover(cornerRadius: Radius.element)
-                .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
-            }
-            .buttonStyle(.quietIcon)
-            .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
-            .accessibilityLabel(pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"))
+            pinButton(pinned: pinned, reduceMotion: reduceMotion)
         }
+        .animation(AstryxMotion.quick, value: showsResultActions)
+        .animation(AstryxMotion.quick, value: appModel.canStarResult)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .frame(minHeight: 28, maxHeight: .infinity)
         // Compensate for the 6pt horizontal hover bleed inside the 26pt button so the pin
@@ -483,10 +463,182 @@ struct FloatingPanelTitlebarView: View {
         .padding(.trailing, PanelTokens.horizontalPadding - Spacing.x1_5)
         .tint(AstryxColor.accent)
         .accessibilityElement(children: .contain)
+        .onChange(of: appModel.panelState.lookupSessionID) { _ in resetCopyFeedback() }
+        .onChange(of: appModel.panelState.resultText) { _ in
+            if didCopy { resetCopyFeedback() }
+        }
+        .onDisappear { resetCopyFeedback() }
+    }
+
+    private var starButton: some View {
+        let starred = appModel.isResultStarred
+        return Button(action: { appModel.toggleResultStarred() }) {
+            ZStack {
+                Image(systemName: "star")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .opacity(starred ? 0 : 1)
+                Image(systemName: "star.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(AstryxColor.accent)
+                    .opacity(starred ? 1 : 0)
+            }
+            .animation(AstryxMotion.quick, value: starred)
+            .titlebarIconSlot()
+        }
+        .buttonStyle(.quietIcon)
+        .help(starred ? L10n.t("不再记住这个译法") : L10n.t("记住这个译法，以后翻译照用"))
+        .accessibilityLabel(starred ? L10n.t("从术语表移除") : L10n.t("加入术语表"))
+    }
+
+    private func reasoningButton(reduceMotion: Bool) -> some View {
+        let usedReasoning = appModel.panelState.usedReasoning
+        let isThinking = appModel.panelState.isLoading && usedReasoning
+        let enabled = appModel.panelState.canRetranslateWithReasoning
+
+        let helpText: String
+        if isThinking {
+            helpText = L10n.t("模型正在思考…")
+        } else if usedReasoning {
+            helpText = L10n.t("已用思考模型翻译，点击重新生成")
+        } else {
+            helpText = L10n.t("用思考模型重新翻译")
+        }
+
+        return Button(action: { appModel.retranslateWithReasoning() }) {
+            ReasoningTitlebarIcon(
+                usedReasoning: usedReasoning,
+                isThinking: isThinking,
+                isEnabled: enabled,
+                reduceMotion: reduceMotion
+            )
+            .titlebarIconSlot()
+        }
+        .buttonStyle(.quietIcon)
+        .disabled(!enabled)
+        .help(helpText)
+        .accessibilityLabel(L10n.t("用思考模型重新翻译"))
+    }
+
+    private func copyButton(reduceMotion: Bool) -> some View {
+        let enabled = appModel.panelState.canCopyResult
+        return Button(action: copyResult) {
+            ZStack {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(enabled ? AstryxColor.textSecondary : AstryxColor.textDisabled)
+                    .opacity(didCopy ? 0 : 1)
+                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 0.72 : 1))
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(AstryxColor.accent)
+                    .opacity(didCopy ? 1 : 0)
+                    .scaleEffect(reduceMotion ? 1 : (didCopy ? 1 : 0.72))
+            }
+            .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: didCopy)
+            .titlebarIconSlot()
+        }
+        .buttonStyle(.quietIcon)
+        .disabled(!enabled)
+        .help(didCopy ? L10n.t("已复制") : L10n.t("复制"))
+        .accessibilityLabel(didCopy ? L10n.t("已复制") : L10n.t("复制结果"))
+    }
+
+    private func pinButton(pinned: Bool, reduceMotion: Bool) -> some View {
+        Button(action: { appModel.togglePanelPinned() }) {
+            ZStack {
+                Image(systemName: "pin")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .opacity(pinned ? 0 : 1)
+
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(AstryxColor.accent)
+                    .opacity(pinned ? 1 : 0)
+            }
+            .rotationEffect(.degrees(pinned ? 0 : 45))
+            .animation(reduceMotion ? AstryxMotion.quick : AstryxMotion.icon, value: pinned)
+            .titlebarIconSlot()
+        }
+        .buttonStyle(.quietIcon)
+        .help(pinned ? L10n.t("取消固定：点击窗口外会关闭") : L10n.t("固定：点击窗口外不关闭"))
+        .accessibilityLabel(pinned ? L10n.t("取消固定窗口") : L10n.t("固定窗口"))
+    }
+
+    private func copyResult() {
+        guard appModel.panelState.canCopyResult else { return }
+        appModel.copyResultRichTextToPasteboard()
+        didCopy = true
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            guard !Task.isCancelled else { return }
+            didCopy = false
+        }
+    }
+
+    private func resetCopyFeedback() {
+        copyResetTask?.cancel()
+        copyResetTask = nil
+        didCopy = false
+    }
+}
+
+/// Reasoning glyph for the panel titlebar: calm warm-gray at rest, accented when the
+/// result used reasoning, and gently pulsing while a reasoning run is in flight.
+private struct ReasoningTitlebarIcon: View {
+    var usedReasoning: Bool
+    var isThinking: Bool
+    var isEnabled: Bool
+    var reduceMotion: Bool
+
+    @State private var pulseDimmed = false
+
+    var body: some View {
+        Image(systemName: "brain")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(iconColor)
+            .opacity(iconOpacity)
+            .animation(AstryxMotion.quick, value: usedReasoning)
+            .animation(AstryxMotion.quick, value: isEnabled)
+            .onAppear { updatePulse() }
+            .onChange(of: isThinking) { _ in updatePulse() }
+    }
+
+    private var iconColor: Color {
+        if usedReasoning {
+            return AstryxColor.accent
+        }
+        return isEnabled ? AstryxColor.textSecondary : AstryxColor.textDisabled
+    }
+
+    private var iconOpacity: Double {
+        guard isThinking else { return 1 }
+        return reduceMotion ? 0.85 : (pulseDimmed ? 0.4 : 1.0)
+    }
+
+    private func updatePulse() {
+        guard isThinking, !reduceMotion else {
+            withAnimation(AstryxMotion.quick) { pulseDimmed = false }
+            return
+        }
+        pulseDimmed = false
+        withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+            pulseDimmed = true
+        }
     }
 }
 
 private extension View {
+    /// Uniform 26×24 hit target and quiet warm hover plate for titlebar icon buttons.
+    func titlebarIconSlot() -> some View {
+        frame(width: 26, height: 24)
+            .quietButtonHover(cornerRadius: Radius.element)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+    }
+
     /// Shared frame and hover chrome for the panel's icon buttons.
     func panelIconButton() -> some View {
         frame(width: 28, height: 28)

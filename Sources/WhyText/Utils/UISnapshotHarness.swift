@@ -118,7 +118,7 @@ enum UISnapshotHarness {
 
     private static func panelStates() -> [(String, PanelState)] {
         var result = PanelState()
-        result.selectedText = "Serendipity is the occurrence of events by chance in a happy or beneficial way."
+        result.selectedText = "serendipity"
         result.resultText = "**意外之喜**：指偶然发生、结果令人愉快或有益的事情。"
         result.lastInputText = result.selectedText
         result.targetLanguage = .simplifiedChinese
@@ -168,6 +168,7 @@ enum UISnapshotHarness {
         rich.lastInputText = rich.selectedText
         rich.targetLanguage = .simplifiedChinese
         rich.phase = .result
+        rich.usedReasoning = true
         rich.followUps = [
             FollowUpTurn(
                 question: "中英文混排时行高为什么容易不齐？",

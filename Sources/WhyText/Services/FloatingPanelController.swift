@@ -238,7 +238,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let hostingView = NSHostingView(rootView: rootView)
         prepareHostingView(hostingView)
         let fitting = hostingView.fittingSize
-        hostingView.frame = NSRect(origin: .zero, size: NSSize(width: max(fitting.width, 76), height: 28))
+        // Reserve room for up to 4 titlebar buttons (Star, Reasoning, Copy, Pin) + divider
+        // so dynamically revealed actions never clip inside the AppKit accessory slot.
+        hostingView.frame = NSRect(origin: .zero, size: NSSize(width: max(fitting.width, 144), height: 28))
 
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .right

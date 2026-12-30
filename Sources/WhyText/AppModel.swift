@@ -432,7 +432,8 @@ final class AppModel: ObservableObject {
 
     /// `target` overrides the automatic direction for translations. Identical earlier
     /// requests are served from history unless `bypassHistory` is set.
-    func run(target: TranslationLanguage? = nil, bypassHistory: Bool = false) {
+    /// `enableReasoning` overrides the global `enableTranslationReasoning` preference for this run.
+    func run(target: TranslationLanguage? = nil, bypassHistory: Bool = false, enableReasoning: Bool? = nil) {
         guard let preflight = preflightForTranslation() else {
             translationSession.cancel(discardCallbacks: true)
             panelState.isLoading = false
@@ -453,10 +454,14 @@ final class AppModel: ObservableObject {
         )
         let glossaryHint = GlossaryMatcher.hint(for: matchedGlossary)
 
+        let template = settingsStore.translatePromptTemplate
+        let translateReasoning = enableReasoning ?? settingsStore.enableTranslationReasoning
+
         panelState.targetLanguage = targetLanguage
         panelState.conversation = []
         panelState.followUps = []
         panelState.isFromHistory = false
+        panelState.usedReasoning = translateReasoning
         panelState.lastInputText = preflight.selectedText
         panelState.phase = .result
         panelState.errorMessage = nil
@@ -469,9 +474,6 @@ final class AppModel: ObservableObject {
         panelState.activeProviderName = preflight.provider.name.isEmpty ? nil : preflight.provider.name
         panelState.activeModelName = preflight.provider.model.isEmpty ? nil : preflight.provider.model
         panelState.resultText = ""
-
-        let template = settingsStore.translatePromptTemplate
-        let translateReasoning = settingsStore.enableTranslationReasoning
 
         let historyKey = HistoryCacheKey(
             targetLanguage: targetLanguage,
@@ -679,13 +681,21 @@ final class AppModel: ObservableObject {
     func retryLastAction() {
         guard let input = panelState.lastInputText else { return }
         panelState.selectedText = input
-        run(target: panelState.targetLanguage)
+        run(target: panelState.targetLanguage, enableReasoning: panelState.usedReasoning)
     }
 
     /// Request a fresh answer for a result restored from history.
     func regenerate() {
         guard panelState.lastInputText != nil else { return }
-        run(target: panelState.targetLanguage, bypassHistory: true)
+        run(target: panelState.targetLanguage, bypassHistory: true, enableReasoning: panelState.usedReasoning)
+    }
+
+    /// Re-translates the current source text with reasoning/thinking enabled for this run,
+    /// leaving the global `enableTranslationReasoning` preference untouched.
+    func retranslateWithReasoning() {
+        guard panelState.canRetranslateWithReasoning, let input = panelState.lastInputText else { return }
+        panelState.selectedText = input
+        run(target: panelState.targetLanguage, bypassHistory: true, enableReasoning: true)
     }
 
     func showHistoryEntry(_ entry: HistoryEntry) {
@@ -711,6 +721,7 @@ final class AppModel: ObservableObject {
         panelState.conversation = entry.conversation
         panelState.followUps = []
         panelState.isFromHistory = true
+        panelState.usedReasoning = entry.key.reasoningEnabled == true
         // Measure after SwiftUI renders the result; measuring now sees the empty
         // layout and leaves the panel too short to show it.
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
@@ -740,7 +751,7 @@ final class AppModel: ObservableObject {
             provider: provider,
             apiKey: apiKey,
             enableStreaming: settingsStore.enableStreaming,
-            enableReasoning: settingsStore.enableTranslationReasoning,
+            enableReasoning: panelState.usedReasoning || settingsStore.enableTranslationReasoning,
             onActivity: { [weak self] activity in
                 self?.panelState.activity = activity
             },
