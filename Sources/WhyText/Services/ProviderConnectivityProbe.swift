@@ -22,21 +22,21 @@ struct ProviderConnectivityProbe {
 
         if trimmedBaseURL.isEmpty || URL(string: trimmedBaseURL) == nil {
             report.baseURL = .unavailable
-            report.message = L10n.t("请填写有效的 Base URL，例如 https://api.deepseek.com")
+            report.message = L10n.t("请填写有效的接口地址，例如 https://api.deepseek.com。")
         } else {
             report.baseURL = .available
         }
 
         if trimmedAPIKey.isEmpty {
             report.apiKey = .unavailable
-            report.message = report.message.isEmpty ? L10n.t("请填写 API Key") : report.message
+            report.message = report.message.isEmpty ? L10n.t("请填写 API Key。") : report.message
         } else {
             report.apiKey = .available
         }
 
         if trimmedModel.isEmpty {
             report.model = .unavailable
-            report.message = report.message.isEmpty ? L10n.t("请填写 Model 名称") : report.message
+            report.message = report.message.isEmpty ? L10n.t("请填写模型名称。") : report.message
         } else {
             report.model = .available
         }
@@ -64,7 +64,7 @@ struct ProviderConnectivityProbe {
             report.apiKey = .available
             report.model = .available
             report.latencyMilliseconds = elapsedMs
-            report.message = L10n.f("连通成功（%@ ms）", elapsedMs.formatted())
+            report.message = L10n.f("连接成功（%@ ms）", elapsedMs.formatted())
             return report
         } catch let error as LLMError {
             let message = connectivityErrorMessage(for: error)

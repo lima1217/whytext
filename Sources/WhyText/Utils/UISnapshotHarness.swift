@@ -148,7 +148,7 @@ enum UISnapshotHarness {
         error.lastInputText = result.selectedText
         error.targetLanguage = .simplifiedChinese
         error.phase = .result
-        error.errorMessage = L10n.t("请先在设置中填写 API Key")
+        error.errorMessage = L10n.t("请先在设置中填写 API Key。")
         error.errorNeedsSettings = true
 
         var rich = PanelState()

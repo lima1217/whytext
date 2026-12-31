@@ -134,7 +134,7 @@ struct GeneralSettingsView: View {
                 HStack(spacing: Spacing.x2) {
                     CaptionText(text: L10n.t("已在系统设置的「登录项」里被关闭，需要在那里重新允许。"))
                     Spacer()
-                    Button(L10n.t("打开登录项设置")) {
+                    Button(L10n.t("打开系统设置")) {
                         LaunchAtLogin.openSystemSettings()
                     }
                 }

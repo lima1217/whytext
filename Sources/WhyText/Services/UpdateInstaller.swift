@@ -28,11 +28,11 @@ final class UpdateInstaller: Sendable {
             case .unstableSignature:
                 L10n.t("当前版本没有稳定的签名，无法自动更新。请前往下载页手动更新。")
             case .downloadFailed(let status):
-                status.map { L10n.f("下载失败（HTTP %@）", String($0)) } ?? L10n.t("下载失败，请检查网络后重试。")
+                status.map { L10n.f("下载失败（HTTP %@），请稍后重试。", String($0)) } ?? L10n.t("下载失败，请检查网络后重试。")
             case .unzipFailed:
-                L10n.t("解压更新包失败。")
+                L10n.t("解压更新包失败，请重试或前往下载页手动更新。")
             case .appNotFound:
-                L10n.t("更新包里没有找到 WhyText.app。")
+                L10n.t("更新包里没有找到 WhyText.app，请前往下载页手动更新。")
             case .bundleMismatch, .versionMismatch:
                 L10n.t("更新包与这个版本的发布信息不一致，已拒绝安装。")
             case .signatureMismatch:

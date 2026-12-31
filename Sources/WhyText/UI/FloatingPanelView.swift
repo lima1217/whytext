@@ -298,7 +298,7 @@ struct FloatingPanelView: View {
         }
         .panelCard()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(L10n.t("出错了"))
+        .accessibilityLabel(L10n.t("翻译失败"))
         .accessibilityValue(message)
         .onAppear {
             guard !MotionPreference.reduceMotion else { return }
@@ -369,9 +369,12 @@ struct FloatingPanelView: View {
         }
 
         if appModel.panelState.appliedGlossaryCount > 0 {
+            let count = appModel.panelState.appliedGlossaryCount
             return FooterMeta(
                 icon: "star.fill",
-                text: L10n.f("已套用 %@ 条术语", appModel.panelState.appliedGlossaryCount.formatted())
+                text: count == 1
+                    ? L10n.t("已套用 1 条术语")
+                    : L10n.f("已套用 %@ 条术语", count.formatted())
             )
         }
 
@@ -1072,7 +1075,7 @@ private struct ManualInputView: View {
             .panelCard(padding: PanelTokens.readingHorizontalPadding)
 
             HStack(spacing: Spacing.half) {
-                PanelIconButton(systemName: "text.viewfinder", label: L10n.t("截图识别")) {
+                PanelIconButton(systemName: "text.viewfinder", label: L10n.t("截图翻译")) {
                     appModel.startScreenTextCapture()
                 }
 
@@ -1308,7 +1311,7 @@ private struct FollowUpTurnView: View {
         case .searching:
             return L10n.t("正在联网搜索相关背景…")
         case nil:
-            return L10n.t("正在回答")
+            return L10n.t("正在回答…")
         }
     }
 }

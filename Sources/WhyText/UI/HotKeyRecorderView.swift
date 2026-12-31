@@ -27,7 +27,7 @@ struct HotKeyRecorderView: View {
                 .accessibilityLabel(L10n.t("当前快捷键"))
                 .accessibilityValue(shortcut?.displayString ?? L10n.t("未设置"))
 
-            Button(L10n.t("录制")) {
+            Button(isRecording ? L10n.t("取消") : L10n.t("录制")) {
                 isRecording.toggle()
             }
             .accessibilityLabel(isRecording ? L10n.t("正在录制快捷键，请按下组合键，按 Esc 取消") : L10n.t("录制快捷键"))

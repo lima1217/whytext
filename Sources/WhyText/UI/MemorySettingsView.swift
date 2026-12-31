@@ -19,6 +19,31 @@ struct MemorySettingsView: View {
         appModel.readingMemory.recordCount > 0 || !appModel.readingMemory.glossary.isEmpty
     }
 
+    private var clearMemoryConfirmationTitle: String {
+        let records = appModel.readingMemory.recordCount
+        let terms = appModel.readingMemory.glossary.count
+        if terms > 0 && records > 0 {
+            return L10n.t("清除阅读记忆与术语表？")
+        }
+        if terms > 0 {
+            return L10n.f("清除全部 %@ 条术语？", terms.formatted())
+        }
+        return L10n.f("清除全部 %@ 条阅读记忆？", records.formatted())
+    }
+
+    private var clearMemoryConfirmationMessage: String {
+        let records = appModel.readingMemory.recordCount
+        let terms = appModel.readingMemory.glossary.count
+        if terms > 0 && records > 0 {
+            return L10n.f(
+                "将永久清除 %1$@ 条查词记录和 %2$@ 条术语，无法恢复。已导出的文件不受影响。",
+                records.formatted(),
+                terms.formatted()
+            )
+        }
+        return L10n.t("清除后无法恢复。已导出的文件不受影响。")
+    }
+
     // MARK: - Recent history cache
 
     private var recentHistorySection: some View {
@@ -77,14 +102,14 @@ struct MemorySettingsView: View {
             }
         }
         .confirmationDialog(
-            L10n.f("清除全部 %@ 条阅读记忆？", appModel.readingMemory.recordCount.formatted()),
+            clearMemoryConfirmationTitle,
             isPresented: $confirmingClear
         ) {
             Button(L10n.t("清除"), role: .destructive) {
                 appModel.clearReadingMemory()
             }
         } message: {
-            Text(L10n.t("清除后无法恢复。已导出的文件不受影响。"))
+            Text(clearMemoryConfirmationMessage)
         }
     }
 
@@ -103,6 +128,7 @@ struct MemorySettingsView: View {
                 TextField("", text: $glossaryQuery, prompt: Text(L10n.t("搜索术语或译法")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(L10n.t("搜索术语或译法"))
 
                 let entries = visibleGlossary
                 if entries.isEmpty {

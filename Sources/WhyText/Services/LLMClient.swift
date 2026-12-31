@@ -571,7 +571,7 @@ final class LLMClient: @unchecked Sendable {
         case 429:
             return .remoteError(code: .rateLimited, statusCode: statusCode, message: message)
         case 502, 503:
-            return .remoteError(code: .unknown, statusCode: statusCode, message: message ?? L10n.t("上游服务暂时不可用，请稍后重试。如使用代理，请检查 Base URL 是否正确。"))
+            return .remoteError(code: .unknown, statusCode: statusCode, message: message ?? L10n.t("上游服务暂时不可用，请稍后重试。如使用代理，请检查接口地址是否正确。"))
         default:
             return .remoteError(code: .unknown, statusCode: statusCode, message: message)
         }
@@ -633,11 +633,11 @@ enum LLMError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidBaseURL:
-            L10n.t("Provider Base URL 不合法")
+            L10n.t("服务商接口地址无效，请在设置中检查。")
         case .invalidResponse:
-            L10n.t("响应格式不正确，请重试")
+            L10n.t("响应格式不正确，请重试。")
         case .emptyOutput:
-            L10n.t("模型未返回内容，请重试")
+            L10n.t("模型未返回内容，请重试。")
         case .remoteError(let code, _, _), .transportError(let code, _):
             Self.localizedMessage(for: code)
         case .streamError(let message):
@@ -680,23 +680,23 @@ enum LLMError: LocalizedError {
     private static func localizedMessage(for code: TranslationErrorCode) -> String {
         switch code {
         case .unauthorized:
-            return L10n.t("API Key 无效或已过期（401）")
+            return L10n.t("API Key 无效或已过期（401），请更新后重试。")
         case .rateLimited:
-            return L10n.t("请求过于频繁，请稍后重试（429）")
+            return L10n.t("请求过于频繁，请稍后重试（429）。")
         case .timeout:
-            return L10n.t("网络超时，请检查网络后重试")
+            return L10n.t("网络超时，请检查网络后重试。")
         case .noPermission:
-            return L10n.t("无权限访问该模型或接口（403）")
+            return L10n.t("无权限访问该模型或接口（403），请检查 API Key 与模型名称。")
         case .network:
-            return L10n.t("网络异常，请检查连接后重试")
+            return L10n.t("网络异常，请检查连接后重试。")
         case .emptyResponse:
-            return L10n.t("模型未返回内容，请重试")
+            return L10n.t("模型未返回内容，请重试。")
         case .invalidResponse:
-            return L10n.t("响应格式不正确，请重试")
+            return L10n.t("响应格式不正确，请重试。")
         case .invalidBaseURL:
-            return L10n.t("Provider Base URL 不合法")
+            return L10n.t("服务商接口地址无效，请在设置中检查。")
         case .unknown:
-            return L10n.t("请求失败，请稍后重试")
+            return L10n.t("请求失败，请稍后重试。")
         }
     }
 }

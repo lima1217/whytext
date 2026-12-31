@@ -237,7 +237,7 @@ struct SelectionBubbleBar: View {
             systemName: "character.bubble",
             action: onTranslate
         )
-        .help(L10n.t("翻译所选文字"))
+        .help(L10n.t("翻译选中文本"))
         .padding(Metrics.padding)
         .background(bubbleSurface)
         .overlay(

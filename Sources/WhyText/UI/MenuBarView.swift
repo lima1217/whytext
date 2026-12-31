@@ -17,7 +17,7 @@ struct MenuBarView: View {
         Button {
             appModel.openManualInput()
         } label: {
-            Label(L10n.t("输入文字翻译"), systemImage: "keyboard")
+            Label(L10n.t("输入文字翻译…"), systemImage: "keyboard")
         }
 
         Button {
@@ -116,7 +116,7 @@ struct MenuBarView: View {
         Button {
             appModel.openSettingsWindow()
         } label: {
-            Label(L10n.t("设置"), systemImage: "gearshape")
+            Label(L10n.t("设置…"), systemImage: "gearshape")
         }
         .keyboardShortcut(",", modifiers: .command)
 

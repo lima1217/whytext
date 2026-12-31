@@ -118,7 +118,7 @@ enum HotKeyIssue: Equatable {
         case .sameAsTranslateShortcut:
             L10n.t("与「翻译选中文本」的快捷键相同，请换一个组合键。")
         case .conflictsWithSystemShortcut(let shortcut):
-            L10n.f("%@ 已被 macOS 系统快捷键使用（例如 Spotlight 或切换输入法），按下时会先触发系统功能。请换一个组合键，或在「系统设置 → 键盘 → 键盘快捷键」中关闭对应的系统快捷键。", shortcut.displayString)
+            L10n.f("%@ 已被 macOS 系统快捷键使用（例如 Spotlight 或切换输入法），按下时会先触发系统功能。请换一个组合键，或在「系统设置 › 键盘 › 键盘快捷键」中关闭对应的系统快捷键。", shortcut.displayString)
         }
     }
 }
@@ -130,9 +130,9 @@ enum HotKeyError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .failedToInstallHandler:
-            L10n.t("无法安装热键事件监听")
+            L10n.t("无法安装热键事件监听，请重新打开 WhyText。")
         case .failedToRegister:
-            L10n.t("无法注册全局快捷键（可能已被其他应用占用）")
+            L10n.t("无法注册全局快捷键，可能已被其他应用占用，请换一个组合键。")
         }
     }
 }

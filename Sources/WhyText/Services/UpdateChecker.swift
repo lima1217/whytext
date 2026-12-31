@@ -77,7 +77,7 @@ final class UpdateChecker: ObservableObject {
     func check() async {
         guard status != .checking, !isInstalling else { return }
         guard let currentVersion else {
-            status = .failed(L10n.t("开发版本没有版本号，无法比较"))
+            status = .failed(L10n.t("开发版本没有版本号，无法检查更新。"))
             return
         }
 

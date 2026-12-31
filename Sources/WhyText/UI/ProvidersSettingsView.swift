@@ -72,7 +72,7 @@ struct ProvidersSettingsView: View {
                         .help(L10n.t("移除当前服务商"))
                         .accessibilityLabel(L10n.t("移除当前服务商"))
                         .confirmationDialog(
-                            L10n.f("移除「%@」？", appModel.settingsStore.selectedProvider?.name ?? ""),
+                            L10n.f("移除「%@」？", selectedProviderDisplayName),
                             isPresented: $confirmingRemoval
                         ) {
                             Button(L10n.t("移除"), role: .destructive) {
@@ -146,6 +146,12 @@ struct ProvidersSettingsView: View {
     }
 
     // MARK: - Helpers
+
+    private var selectedProviderDisplayName: String {
+        let trimmed = appModel.settingsStore.selectedProvider?.name
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? L10n.t("未命名") : trimmed
+    }
 
     private var providerSelectionBinding: Binding<UUID?> {
         Binding(

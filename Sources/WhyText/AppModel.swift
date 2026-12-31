@@ -811,7 +811,7 @@ final class AppModel: ObservableObject {
 
     private func preflightForTranslation() -> TranslationPreflight? {
         guard let provider = settingsStore.selectedProvider else {
-            panelState.errorMessage = L10n.t("请先在设置中添加服务商")
+            panelState.errorMessage = L10n.t("请先在设置中添加服务商。")
             panelState.errorNeedsSettings = true
             settingsPane = .providers
             return nil
@@ -819,7 +819,7 @@ final class AppModel: ObservableObject {
 
         let apiKey = settingsStore.apiKey(for: provider.id).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else {
-            panelState.errorMessage = L10n.t("请先在设置中填写 API Key")
+            panelState.errorMessage = L10n.t("请先在设置中填写 API Key。")
             panelState.errorNeedsSettings = true
             settingsPane = .providers
             return nil

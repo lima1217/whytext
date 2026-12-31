@@ -113,11 +113,11 @@ struct TranslationSettingsView: View {
                             L10n.t("恢复默认的翻译提示词？"),
                             isPresented: $confirmingReset
                         ) {
-                            Button(L10n.t("恢复")) {
+                            Button(L10n.t("恢复默认")) {
                                 appModel.settingsStore.resetTranslatePromptTemplateToDefault()
                             }
                         } message: {
-                            Text(L10n.t("你改过的内容会被替换，无法撤销。"))
+                            Text(L10n.t("自定义提示词将被替换为默认内容，无法撤销。"))
                         }
                     }
                 }

@@ -18,7 +18,7 @@ final class ScreenTextRecognizer: Sendable {
         var errorDescription: String? {
             switch self {
             case .permissionDenied:
-                L10n.t("截图识别需要「屏幕录制」权限。请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」中允许 WhyText，然后重启 WhyText。")
+                L10n.t("截图翻译需要「屏幕与系统录音」权限。请在「系统设置 › 隐私与安全性 › 屏幕与系统录音」中允许 WhyText，然后重新打开 WhyText。")
             case .captureFailed:
                 L10n.t("截图失败，请重试。")
             case .noText:

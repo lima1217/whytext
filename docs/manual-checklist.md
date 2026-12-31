@@ -10,7 +10,7 @@ Run through applicable items before installing a local build into `/Applications
 ## Settings Window
 
 - Open Settings: activation policy promotes WhyText into the Dock and ⌘Tab switcher. Focus another app to occlude Settings, then click the Dock icon or ⌘Tab back: Settings resurfaces on the same pane. Close Settings: the Dock icon disappears.
-- Open `WhyText -> 设置`: initial frame is ~820×600, minimum content size is 760×520, with a transparent unified titlebar (`titlebarAppearsTransparent`).
+- Open `WhyText -> 设置…`: initial frame is ~820×600, minimum content size is 760×520, with a transparent unified titlebar (`titlebarAppearsTransparent`).
 - Sidebar lists 通用, 翻译, 服务商, 阅读记忆, 权限. Icons render as monochrome glyphs in `textSecondary` on an opaque warm-neutral `sidebarBackground` (no `NSVisualEffectView` vibrancy); the selected row uses the accent fill with white glyph and label. Panes without alerts display quiet state summaries (active provider name, memory entry count).
 - Sidebar alert dots use the single accent color: 通用 when a shortcut is unset, unavailable, or colliding, or when a release update is available; 翻译 when a prompt template omits `{{text}}`; 服务商 when the active provider has no Keychain API key; 权限 when Accessibility TCC permission is absent. VoiceOver announces 需要处理 on alerted rows.
 - First launch with no API key or no Accessibility grant: Settings opens automatically on 通用. The 开始使用 group lists 权限 and 服务商 (plus shortcut status when needed), each deep-linking to its pane. Once all prerequisites are satisfied, it collapses to a single-line reminder naming the active global shortcut.
@@ -80,7 +80,7 @@ Run through applicable items before installing a local build into `/Applications
 
 ## Other Entry Points
 
-- With an empty selection, press the hotkey (or choose 输入文字翻译 in the status-bar menu): the panel focuses an empty input editor. Type text, `⌘↩` translates, `Esc` dismisses.
+- With an empty selection, press the hotkey (or choose 输入文字翻译… in the status-bar menu): the panel focuses an empty input editor. Type text, `⌘↩` translates, `Esc` dismisses.
 - Without Accessibility permission, the input view surfaces the 未授权 advisory and 打开系统设置 deep-links to System Settings.
 - Trigger 截图翻译 from the status-bar menu (or dedicated hotkey): on first use without Screen Recording TCC grant, the panel offers 打开系统设置. Once granted and relaunched, drag a screen region to run on-device Vision OCR and translate; `Esc` cancels without opening the panel.
 - Open 最近 in the status-bar menu (entries preview `source → result`), reopen an entry, and confirm follow-up works. Clear history and confirm the submenu disappears.
@@ -93,8 +93,8 @@ Run through applicable items before installing a local build into `/Applications
 - Run 导出到文件夹…: choose a parent directory, confirm Finder reveals `WhyText 阅读记忆` containing `README.md`, `词条/`, and `日志/`. Safari entries record page title and URL; TextEdit entries record window title.
 - Look up the same term in a fresh panel session: notice bar shows 第 2 次查这个词. Re-running within the same session does not double-count.
 - Re-export into the same parent directory: atomic replace succeeds via the `.whytext-export` sentinel. Create an unrelated folder named `WhyText 阅读记忆` elsewhere and attempt export: refused without modifying user files.
-- Disable 记录查过的词和段落, run a lookup, and confirm the count stays constant. 清除阅读记忆… requires modal confirmation (title includes entry count) and resets the count to 0.
-- Manual input (输入文字翻译) and 截图翻译 record only `appName` as provenance.
+- Disable 记录查过的词和段落, run a lookup, and confirm the count stays constant. 清除阅读记忆… requires modal confirmation (naming both lookup and glossary counts when glossary entries exist) and resets the count to 0.
+- Manual input (输入文字翻译…) and 截图翻译 record only `appName` as provenance.
 - Host-sentence capture: select a word mid-sentence and export. In TextEdit and Notes, the term file quotes the host sentence with the target term bolded; in Preview PDFs, line-wrapped sentences join cleanly across hard line breaks. Record capture status for Safari, Chrome, and one Electron app (VS Code or Slack).
 - Glossary (termbase): translate a single short term (e.g., `moat`). A star toggle appears beside Pin (hidden for long passages and in-flight requests). Star it and confirm 设置 → 阅读记忆 → 术语表 lists it with the first output line as the locked rendering.
 - Translate a sentence containing that term: output honors the locked glossary rendering. Edit the rendering in Settings and re-translate the same sentence: cache key invalidates (no 来自最近记录) and output adopts the new rendering. Unstar and re-translate: cache invalidates again.
