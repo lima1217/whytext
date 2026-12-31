@@ -90,7 +90,7 @@ struct ProvidersSettingsView: View {
     // MARK: - Add Template Popover
 
     private var addTemplatePopover: some View {
-        VStack(alignment: .leading, spacing: Spacing.x1) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(ProviderTemplate.allCases) { template in
                 Button {
                     addProvider(from: template)
@@ -114,13 +114,14 @@ struct ProvidersSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Spacing.x2)
                     .padding(.vertical, Spacing.x1_5)
-                    .contentShape(Rectangle())
                     .quietButtonHover(cornerRadius: Radius.inner)
+                    .padding(.vertical, Spacing.half)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, Spacing.x1_5)
+        .padding(.vertical, Spacing.x1)
         .frame(width: 240)
     }
 
@@ -421,7 +422,11 @@ private struct ProviderDetailView: View {
     @ViewBuilder
     private var apiKeyActions: some View {
         Button(L10n.t("粘贴")) {
-            apiKeyDraft = NSPasteboard.general.string(forType: .string) ?? ""
+            if let pasted = NSPasteboard.general.string(forType: .string)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !pasted.isEmpty {
+                apiKeyDraft = pasted
+            }
         }
         .accessibilityLabel(L10n.t("粘贴 API Key"))
 
@@ -430,12 +435,14 @@ private struct ProviderDetailView: View {
         }
         .accessibilityLabel(L10n.t("清除 API Key"))
 
-        if isTestingConnectivity {
-            ProgressView()
-                .controlSize(.small)
-        }
-        Button(isTestingConnectivity ? L10n.t("测试中…") : L10n.t("测试连接")) {
+        Button {
             runConnectivityTest()
+        } label: {
+            PendingButtonLabel(
+                title: L10n.t("测试连接"),
+                pendingTitle: L10n.t("测试中…"),
+                isPending: isTestingConnectivity
+            )
         }
         .disabled(isTestingConnectivity)
     }

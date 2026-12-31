@@ -173,8 +173,13 @@ private struct GlossaryRow: View {
                 appModel.readingMemory.removeGlossary(id: entry.id)
             } label: {
                 Image(systemName: "trash")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(AstryxColor.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .quietButtonHover(cornerRadius: Radius.inner)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.quietIcon)
             .help(L10n.t("从术语表移除"))
             .accessibilityLabel(L10n.f("从术语表移除 %@", entry.term))
         }

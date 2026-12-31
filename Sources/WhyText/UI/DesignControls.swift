@@ -214,3 +214,26 @@ struct QuietLabelButton: View {
         .accessibilityLabel(title)
     }
 }
+
+// MARK: - Pending button label
+// Locks button width to its resting title while swapping to a centered spinner,
+// so async actions never shift neighboring controls when entering/leaving pending state.
+
+struct PendingButtonLabel: View {
+    var title: String
+    var pendingTitle: String? = nil
+    var isPending: Bool
+
+    var body: some View {
+        ZStack {
+            Text(title)
+                .opacity(isPending ? 0 : 1)
+            if isPending {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isPending ? (pendingTitle ?? title) : title)
+    }
+}

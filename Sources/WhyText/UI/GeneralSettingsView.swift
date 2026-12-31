@@ -172,16 +172,16 @@ struct GeneralSettingsView: View {
 
         return Section(L10n.t("更新")) {
             LabeledContent {
-                HStack(spacing: Spacing.x2) {
-                    if checker.status == .checking {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Button(checker.status == .checking ? L10n.t("检查中…") : L10n.t("检查更新")) {
-                        Task { await checker.check() }
-                    }
-                    .disabled(checker.status == .checking)
+                Button {
+                    Task { await checker.check() }
+                } label: {
+                    PendingButtonLabel(
+                        title: L10n.t("检查更新"),
+                        pendingTitle: L10n.t("检查中…"),
+                        isPending: checker.status == .checking
+                    )
                 }
+                .disabled(checker.status == .checking)
             } label: {
                 SettingsRowLabel(
                     L10n.f("当前版本 %@", checker.currentVersion?.description ?? L10n.t("开发版")),

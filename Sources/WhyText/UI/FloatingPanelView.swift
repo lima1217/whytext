@@ -1321,12 +1321,14 @@ private struct FollowUpTurnView: View {
 private struct FollowUpInputBar: View {
     @EnvironmentObject private var appModel: AppModel
     @State private var question = ""
+    @State private var isFocused = false
 
     var body: some View {
         HStack(spacing: Spacing.x1_5) {
             FollowUpTextField(
                 text: $question,
                 placeholder: L10n.t("继续追问…"),
+                onFocusChange: { isFocused = $0 },
                 onSubmit: submit,
                 onEscape: { appModel.closePanel() }
             )
@@ -1356,7 +1358,11 @@ private struct FollowUpInputBar: View {
             RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous)
                 .fill(PanelTokens.cardFill)
         )
-        .hairlineBorder(cornerRadius: PanelTokens.cardRadius)
+        .overlay(
+            RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous)
+                .strokeBorder(isFocused ? AstryxColor.accent : AstryxColor.border, lineWidth: isFocused ? 1.5 : 0.5)
+        )
+        .animation(AstryxMotion.quick, value: isFocused)
     }
 
     private var canSend: Bool {
@@ -1366,8 +1372,9 @@ private struct FollowUpInputBar: View {
 
     private func submit() {
         guard canSend else { return }
-        appModel.askFollowUp(question)
-        question = ""
+        if appModel.askFollowUp(question) {
+            question = ""
+        }
     }
 }
 
@@ -1376,6 +1383,7 @@ private struct FollowUpInputBar: View {
 private struct FollowUpTextField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
+    var onFocusChange: (Bool) -> Void
     var onSubmit: () -> Void
     var onEscape: () -> Void
 
@@ -1383,8 +1391,8 @@ private struct FollowUpTextField: NSViewRepresentable {
         Coordinator(self)
     }
 
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+    func makeNSView(context: Context) -> FocusAwareTextField {
+        let field = FocusAwareTextField()
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -1395,15 +1403,32 @@ private struct FollowUpTextField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.delegate = context.coordinator
+        field.onFocusChange = { focused in
+            DispatchQueue.main.async {
+                context.coordinator.parent.onFocusChange(focused)
+            }
+        }
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field
     }
 
-    func updateNSView(_ field: NSTextField, context: Context) {
+    func updateNSView(_ field: FocusAwareTextField, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text {
             field.stringValue = text
+        }
+    }
+
+    final class FocusAwareTextField: NSTextField {
+        var onFocusChange: ((Bool) -> Void)?
+
+        override func becomeFirstResponder() -> Bool {
+            let result = super.becomeFirstResponder()
+            if result {
+                onFocusChange?(true)
+            }
+            return result
         }
     }
 
@@ -1417,6 +1442,10 @@ private struct FollowUpTextField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             parent.text = field.stringValue
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            parent.onFocusChange(false)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

@@ -64,7 +64,7 @@ private struct SettingsSidebar: View {
             .padding(.horizontal, Spacing.x4)
             .padding(.bottom, Spacing.x4)
 
-            VStack(spacing: Spacing.half) {
+            VStack(spacing: 0) {
                 ForEach(SettingsPane.allCases) { pane in
                     SidebarRow(
                         pane: pane,
@@ -162,6 +162,7 @@ private struct SidebarRow: View {
                 RoundedRectangle(cornerRadius: Radius.element - 2, style: .continuous)
                     .fill(isSelected ? AstryxColor.accent : (isHovered ? AstryxColor.overlayHover : Color.clear))
             )
+            .padding(.vertical, 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -37,14 +37,19 @@ struct HotKeyRecorderView: View {
                 isRecording = false
             } label: {
                 Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AstryxColor.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .quietButtonHover(cornerRadius: Radius.inner)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.quietIcon)
             .help(L10n.t("清除"))
             .disabled(shortcut == nil)
             .opacity(shortcut == nil ? 0.4 : 1)
             .accessibilityLabel(L10n.t("清除快捷键"))
-
+        }
+        .background {
             if isRecording {
                 KeyCaptureView { captured in
                     shortcut = captured
@@ -91,6 +96,16 @@ private final class KeyCaptureNSView: NSView {
     var onCancel: (() -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func resignFirstResponder() -> Bool {
+        let result = super.resignFirstResponder()
+        if result {
+            DispatchQueue.main.async { [weak self] in
+                self?.onCancel?()
+            }
+        }
+        return result
+    }
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])

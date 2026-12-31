@@ -109,15 +109,15 @@ struct PermissionsSettingsView: View {
                 }
             }
 
-            if appModel.selectionDiagnosticsPending {
-                ProgressView()
-                    .controlSize(.small)
-            }
-
             // Clicking here makes WhyText frontmost, so sampling waits for the user
             // to switch back to the app whose selection fails.
-            Button(L10n.t("2 秒后读取选中文字")) {
+            Button {
                 appModel.runSelectionDiagnosticsWithDelay(seconds: 2.0)
+            } label: {
+                PendingButtonLabel(
+                    title: L10n.t("2 秒后读取选中文字"),
+                    isPending: appModel.selectionDiagnosticsPending
+                )
             }
             .disabled(appModel.selectionDiagnosticsPending)
         }
