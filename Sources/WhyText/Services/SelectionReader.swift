@@ -106,10 +106,11 @@ final class SelectionReader {
         let text = AccessibilitySelectionHelpers.sanitizeSelectedText(selection.text)
         guard !text.isEmpty else { return false }
 
-        // If AX already preserved both Markdown links and blank-line paragraphs, nothing to recover.
+        // If AX already preserved Markdown links, blank-line paragraphs, and no raw bullets,
+        // nothing to recover from the clipboard.
         let hasLinks = MarkdownLinkUtils.containsMarkdownLinks(text)
         let hasParagraphBreaks = text.contains("\n\n")
-        if hasLinks && hasParagraphBreaks {
+        if hasLinks && hasParagraphBreaks && !text.contains("•") {
             return false
         }
 

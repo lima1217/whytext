@@ -915,6 +915,18 @@ public enum RichSelectionMatcher {
         if richLinks > baseLinks {
             return true
         }
+        if baseLinks > richLinks {
+            return false
+        }
+
+        let richListItems = countMarkdownListItems(in: cleanRich)
+        let baseListItems = countMarkdownListItems(in: cleanBaseline)
+        if richListItems > baseListItems {
+            return true
+        }
+        if baseListItems > richListItems {
+            return false
+        }
 
         let richBlankParagraphs = countMatches(of: "\n\n", in: cleanRich)
         let baseBlankParagraphs = countMatches(of: "\n\n", in: cleanBaseline)
@@ -955,7 +967,90 @@ public enum RichSelectionMatcher {
             suffixLen += 1
         }
 
-        return Double(prefixLen + suffixLen) / Double(longerCount) >= 0.8
+        if Double(prefixLen + suffixLen) / Double(longerCount) >= 0.8 {
+            return true
+        }
+
+        // Multiple small differences (e.g. inline ordered-list markers `1.`/`2.` in
+        // flattened AX text or repeated typographic quotes) break prefix+suffix matching
+        // even when almost every character aligns in order.
+        let aMid = aChars[prefixLen..<(aChars.count - suffixLen)]
+        let bMid = bChars[prefixLen..<(bChars.count - suffixLen)]
+        let midMatched = alignedCharacterCount(aMid, bMid)
+        return Double(prefixLen + suffixLen + midMatched) / Double(longerCount) >= 0.85
+    }
+
+    private static func alignedCharacterCount(_ a: ArraySlice<Character>, _ b: ArraySlice<Character>) -> Int {
+        let aArr = Array(a)
+        let bArr = Array(b)
+        var i = 0
+        var j = 0
+        var matched = 0
+        let window = 16
+
+        while i < aArr.count && j < bArr.count {
+            if aArr[i] == bArr[j] {
+                matched += 1
+                i += 1
+                j += 1
+                continue
+            }
+
+            var bestSkip = Int.max
+            var advanceA = 0
+            var advanceB = 0
+            let anchorLen = min(3, min(aArr.count - i, bArr.count - j))
+
+            let maxDA = min(window, aArr.count - i - anchorLen)
+            if maxDA >= 1 {
+                for da in 1...maxDA {
+                    if slicesEqual(aArr, i + da, bArr, j, length: anchorLen) {
+                        bestSkip = da
+                        advanceA = da
+                        advanceB = 0
+                        break
+                    }
+                }
+            }
+
+            let maxDB = min(window, bArr.count - j - anchorLen)
+            if maxDB >= 1 {
+                for db in 1...maxDB {
+                    if db >= bestSkip { break }
+                    if slicesEqual(aArr, i, bArr, j + db, length: anchorLen) {
+                        bestSkip = db
+                        advanceA = 0
+                        advanceB = db
+                        break
+                    }
+                }
+            }
+
+            if bestSkip < Int.max {
+                i += advanceA
+                j += advanceB
+            } else {
+                i += 1
+                j += 1
+            }
+        }
+
+        return matched
+    }
+
+    private static func slicesEqual(
+        _ a: [Character],
+        _ aStart: Int,
+        _ b: [Character],
+        _ bStart: Int,
+        length: Int
+    ) -> Bool {
+        for offset in 0..<length {
+            if a[aStart + offset] != b[bStart + offset] {
+                return false
+            }
+        }
+        return true
     }
 
     private static func fingerprint(_ text: String) -> String {
@@ -976,9 +1071,39 @@ public enum RichSelectionMatcher {
         for scalar in strippedLines.lowercased().unicodeScalars {
             if CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
             if scalar == "`" || scalar == "\u{200B}" || scalar == "\u{FEFF}" { continue }
+            // Chromium/WebKit AX can flatten `<ul><li>` onto one line with inline bullets.
+            if scalar == "\u{2022}" || scalar == "\u{25E6}" || scalar == "\u{25AA}"
+                || scalar == "\u{25AB}" || scalar == "\u{2023}" || scalar == "\u{2043}" {
+                continue
+            }
             result.unicodeScalars.append(scalar)
         }
         return result
+    }
+
+    private static func countMarkdownListItems(in text: String) -> Int {
+        var count = 0
+        text.enumerateLines { line, _ in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
+                count += 1
+                return
+            }
+            var cursor = trimmed.startIndex
+            var digits = 0
+            while cursor < trimmed.endIndex, trimmed[cursor].isASCII, trimmed[cursor].isNumber {
+                digits += 1
+                cursor = trimmed.index(after: cursor)
+            }
+            guard digits > 0, cursor < trimmed.endIndex else { return }
+            let punct = trimmed[cursor]
+            guard punct == "." || punct == ")" else { return }
+            let afterPunct = trimmed.index(after: cursor)
+            if afterPunct < trimmed.endIndex && trimmed[afterPunct] == " " {
+                count += 1
+            }
+        }
+        return count
     }
 
     private static func countMatches(of needle: String, in haystack: String) -> Int {
@@ -1015,9 +1140,10 @@ public enum MarkdownDisplayNormalizer {
 
         var inFence = false
         var fenceChar: Character = "`"
+        var previousNormalizedLine: String?
 
-        for (index, line) in lines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
             let isFenceToggle: Bool
             if !inFence {
                 if trimmed.hasPrefix("```") {
@@ -1041,8 +1167,9 @@ public enum MarkdownDisplayNormalizer {
                 }
             }
 
-            if index > 0 {
-                let previous = lines[index - 1]
+            let line = (!inFence && !isFenceToggle) ? normalizeUnicodeBulletLine(rawLine) : rawLine
+
+            if let previous = previousNormalizedLine {
                 let needsBlankLine = shouldPromoteSingleNewline(
                     between: previous,
                     and: line,
@@ -1055,6 +1182,7 @@ public enum MarkdownDisplayNormalizer {
             }
 
             result.append(line)
+            previousNormalizedLine = line
         }
 
         return result
@@ -1129,6 +1257,24 @@ public enum MarkdownDisplayNormalizer {
 
     private static func isIndentedContinuation(_ rawLine: String) -> Bool {
         rawLine.hasPrefix("  ") || rawLine.hasPrefix("\t")
+    }
+
+    private static func normalizeUnicodeBulletLine(_ line: String) -> String {
+        var cursor = line.startIndex
+        while cursor < line.endIndex && (line[cursor] == " " || line[cursor] == "\t") {
+            cursor = line.index(after: cursor)
+        }
+        guard cursor < line.endIndex, line[cursor] == "•" else { return line }
+        let afterBullet = line.index(after: cursor)
+        guard afterBullet < line.endIndex, line[afterBullet] == " " || line[afterBullet] == "\t" else {
+            return line
+        }
+        var contentStart = afterBullet
+        while contentStart < line.endIndex && (line[contentStart] == " " || line[contentStart] == "\t") {
+            contentStart = line.index(after: contentStart)
+        }
+        guard contentStart < line.endIndex else { return line }
+        return "\(line[..<cursor])- \(line[contentStart...])"
     }
 
     private static func isTableLine(_ trimmed: String) -> Bool {

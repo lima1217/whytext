@@ -163,6 +163,42 @@ enum WhyTextCoreSmokeTests {
             "identical text does not replace baseline"
         )
 
+        // Flattened Chromium AX list (`Heading• Item1• Item2`) must upgrade to HTML Markdown list.
+        let roamHTML = """
+        <div><h2 id="roles">Roles</h2><button aria-label="Copy link to Roles"><svg><path d="M0 0"></path></svg></button></div>
+        <ul>
+        <li>People, groups and a session&#x27;s agents get a role at a place or on a thing: Viewer, Participant, Editor or Admin,
+        or None to take them out. A role at a place holds below it, except where a place is Private.</li>
+        <li>What a role lets one do with a kind of thing are that kind&#x27;s ticks (Read, Write, Use, ...), each given from some
+        role up.</li>
+        </ul>
+        """
+        let roamMarkdown = HTMLToMarkdownConverter.convert(roamHTML)
+        let roamAXFlattened = "Roles• People, groups and a session's agents get a role at a place or on a thing: Viewer, Participant, Editor or Admin, or None to take them out. A role at a place holds below it, except where a place is Private.• What a role lets one do with a kind of thing are that kind's ticks (Read, Write, Use, ...), each given from some role up."
+        expect(
+            roamMarkdown.contains("Roles\n\n- People, groups") && roamMarkdown.contains("\n- What a role"),
+            "heading + ul HTML converts to Markdown list, got: \(roamMarkdown)"
+        )
+        expect(
+            RichSelectionMatcher.shouldPreferRichCandidate(rich: roamMarkdown, over: roamAXFlattened),
+            "HTML Markdown list beats flattened AX text with inline bullets"
+        )
+
+        // Plain text with extra blank lines must not overwrite an HTML Markdown list.
+        let roamPlainWithBlankLines = "Roles\n\nPeople, groups and a session's agents get a role at a place or on a thing: Viewer, Participant, Editor or Admin, or None to take them out. A role at a place holds below it, except where a place is Private.\n\nWhat a role lets one do with a kind of thing are that kind's ticks (Read, Write, Use, ...), each given from some role up."
+        expect(
+            !RichSelectionMatcher.shouldPreferRichCandidate(rich: roamPlainWithBlankLines, over: roamMarkdown),
+            "plain text without list markers must not replace HTML Markdown list"
+        )
+
+        // Flattened AX ordered list (`Steps1. First...2. Second...`) also upgrades to Markdown list.
+        let orderedAXFlattened = "Steps1. First step does something useful here.2. Second step finishes the workflow cleanly."
+        let orderedMarkdown = "Steps\n\n1. First step does something useful here.\n2. Second step finishes the workflow cleanly."
+        expect(
+            RichSelectionMatcher.shouldPreferRichCandidate(rich: orderedMarkdown, over: orderedAXFlattened),
+            "HTML ordered list beats flattened AX text with inline numbers"
+        )
+
         // MarkdownDisplayNormalizer promotes single-newline prose breaks without breaking code/lists/quotes.
         let singleNewlineProse = "第一段。\n第二段。\n\n- 项一\n- 项二\n\n> 引用一\n> 引用二\n\n```\nline1\nline2\n```\n尾段。"
         let normalized = MarkdownDisplayNormalizer.normalizeForDisplay(singleNewlineProse)
@@ -170,6 +206,13 @@ enum WhyTextCoreSmokeTests {
         expect(
             normalized == expectedNormalized,
             "prose single newlines promote to paragraph breaks while lists/quotes/code stay intact, got: \(normalized.debugDescription)"
+        )
+
+        let unicodeBulletList = "角色\n• 人员与群组\n• 权限勾选项\n```\n• code literal\n```"
+        let normalizedBullets = MarkdownDisplayNormalizer.normalizeForDisplay(unicodeBulletList)
+        expect(
+            normalizedBullets == "角色\n\n- 人员与群组\n- 权限勾选项\n\n```\n• code literal\n```",
+            "leading Unicode bullets normalize to Markdown lists outside code fences, got: \(normalizedBullets.debugDescription)"
         )
 
         let bareMatches = MarkdownLinkUtils.bareExternalURLMatches(in: "查看 https://example.com/a(1)。谢谢")
