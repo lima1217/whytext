@@ -19,6 +19,9 @@ swift run --cache-path "$SWIFTPM_CACHE_PATH" WhyTextStateMachineTests
 echo "==> UI audit"
 python3 scripts/ux-audit.py
 
+echo "==> State audit"
+python3 scripts/state-audit.py
+
 echo "==> Shell scripts"
 bash -n scripts/*.sh
 if command -v shellcheck >/dev/null 2>&1; then

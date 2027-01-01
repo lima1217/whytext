@@ -1,8 +1,9 @@
 import Foundation
 
 // [DEBUG-BUBBLE] Temporary instrumentation for diagnosing the selection
-// auto-popup chain. Remove this file once the bug is fixed.
+// auto-popup chain. Disabled by default; set WHYTEXT_DEBUG_BUBBLE=1 to enable.
 enum BubbleDebugLog {
+    private static let isEnabled = ProcessInfo.processInfo.environment["WHYTEXT_DEBUG_BUBBLE"] == "1"
     private static let queue = DispatchQueue(label: "whytext.bubble.debug.log")
 
     private static let url: URL = {
@@ -18,8 +19,9 @@ enum BubbleDebugLog {
         return formatter
     }()
 
-    static func log(_ message: String) {
-        let line = "\(formatter.string(from: Date())) [DEBUG-BUBBLE] \(message)\n"
+    static func log(_ message: @autoclosure () -> String) {
+        guard isEnabled else { return }
+        let line = "\(formatter.string(from: Date())) [DEBUG-BUBBLE] \(message())\n"
         queue.async {
             guard let data = line.data(using: .utf8) else { return }
             if let handle = try? FileHandle(forWritingTo: url) {

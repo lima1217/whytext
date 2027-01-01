@@ -1,6 +1,6 @@
 # Coding standards
 
-Semantic review rubric for UI and copy diffs. Static lint and invariant checks live in automation instead: `scripts/ux-audit.py` (type-scale tokens, color tokens, WCAG 2.1 AA contrast, banned `NSVisualEffectView`/SwiftUI `Material` APIs, typographic style justifications, Foundation formatters, and non-activating panel hover/tooltip invariants) and `WhyTextCoreSmokeTests` (locale key parity and format-specifier parity). Apply every rule below to every changed line of UI code and microcopy; section numbers refer to `docs/design/guidelines.md`.
+Semantic review rubric for UI, copy, persistence, and lifecycle diffs. Static lint and invariant checks live in automation instead: `scripts/ux-audit.py` (type-scale tokens, color tokens, WCAG 2.1 AA contrast, banned `NSVisualEffectView`/SwiftUI `Material` APIs, typographic style justifications, Foundation formatters, and non-activating panel hover/tooltip invariants), `scripts/state-audit.py` (uncancellable `asyncAfter` closures and unjustified `didSet` observers), and `WhyTextCoreSmokeTests` (locale key parity and format-specifier parity). Apply every rule below to every changed line in scope; section numbers refer to `docs/design/guidelines.md`.
 
 ## Microcopy & Localization
 
@@ -26,6 +26,14 @@ Semantic review rubric for UI and copy diffs. Static lint and invariant checks l
 ## Persistence Backward Compatibility
 
 - **Non-breaking schema evolution**: changes to `PersistedSettings` (`UserDefaults`), `HistoryCacheKey` (`recent-results.json`), `LookupRecord` (`memory/lookups.jsonl`), or `GlossaryEntry` (`memory/glossary.json`) must decode existing on-disk data without wiping valid user state or misrouting removed variants. Validate per-entry fallback or migration tests in `StateMachineSelfTests.swift` / `WhyTextCoreSmokeTests/main.swift`.
+
+## Lifecycle & State Modeling
+
+- **Explicit tagged states**: model async, window, request, and retry lifecycles with tagged enums rather than sibling booleans, optionals, or sentinel values (`""`, `0`, `[]`). Keep cancellation distinct from empty success.
+- **Preserve prior data across transient re-checks**: when folding status and payload into one enum, decide explicitly whether transitional/error states (e.g. `.checking`, `.failed`) keep the last valid value (e.g. a previously discovered update) instead of wiping it. If a transitional state exposes prior payload data, guard or disable mutating actions during the transition and re-read current state after `await` rather than writing back a stale pre-`await` snapshot.
+- **No dead shims or duplicated busy checks**: delete zero-caller compatibility computed properties after migrating callers, and reuse model predicates (e.g. `isInstalling`) instead of re-deriving them in views.
+- **Symmetric generation guards**: every external close/dismiss path (e.g. `windowWillClose`) must bump the presentation/run generation just like programmatic close/cancel so late animation completions stay inert.
+- **Test changed transitions**: every new or refactored lifecycle adds deterministic transition assertions to `StateMachineSelfTests.swift` (or `WhyTextCoreSmokeTests/main.swift` for pure core machines).
 
 ## Traceability
 

@@ -181,7 +181,7 @@ struct GeneralSettingsView: View {
                         isPending: checker.isChecking
                     )
                 }
-                .disabled(checker.isChecking)
+                .disabled(checker.isChecking || checker.isInstalling)
             } label: {
                 SettingsRowLabel(
                     L10n.f("当前版本 %@", checker.currentVersion?.description ?? L10n.t("开发版")),
@@ -189,7 +189,7 @@ struct GeneralSettingsView: View {
                 )
             }
 
-            if case .updateAvailable(let update, _, let installState) = checker.state {
+            if let update = checker.availableUpdate {
                 LabeledContent {
                     HStack(spacing: Spacing.x2) {
                         Button(checker.canInstallUpdate ? L10n.t("查看更新内容") : L10n.t("前往下载")) {
@@ -200,7 +200,7 @@ struct GeneralSettingsView: View {
                                 checker.installUpdate()
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(installState != .idle && !isFailed(installState))
+                            .disabled(checker.isChecking || checker.isInstalling)
                         }
                     }
                 } label: {
@@ -219,21 +219,16 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private func isFailed(_ state: UpdateChecker.InstallState) -> Bool {
-        if case .failed = state { return true }
-        return false
-    }
-
     private func updateStatusText(_ checker: UpdateChecker) -> String? {
         switch checker.state {
         case .idle, .checking:
             return nil
         case .upToDate:
             return L10n.t("已是最新版本")
-        case .failed(let message):
+        case .failed(let message, _):
             return L10n.f("检查失败：%@", message)
-        case .updateAvailable(_, _, let installState):
-            switch installState {
+        case .updateAvailable(let update):
+            switch update.install {
             case .downloading(let fraction):
                 return L10n.f("正在下载更新（%@）…", fraction.formatted(.percent.precision(.fractionLength(0))))
             case .installing:

@@ -361,6 +361,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
         cancelPendingRefit()
         PanelTooltipController.shared.dismissAll()
+        nextPresentationID += 1
         windowState = .closed
         if !wasClosingProgrammatically {
             onDidClose?()

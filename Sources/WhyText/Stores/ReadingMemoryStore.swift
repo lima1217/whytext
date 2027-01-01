@@ -18,6 +18,7 @@ final class ReadingMemoryStore: ObservableObject {
     }
 
     private(set) var records: [LookupRecord] = [] {
+        // DidSet: keeps @Published count synchronized with the in-memory records array for Settings UI.
         didSet { recordCount = records.count }
     }
     /// termKey → panel sessions that looked it up.

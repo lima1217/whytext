@@ -4,9 +4,9 @@ macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`
 
 ## Checks & git
 
-- `./scripts/check.sh` — single source of truth for local verification (SwiftPM build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `bash -n` + `shellcheck`).
+- `./scripts/check.sh` — single source of truth for local verification (SwiftPM build, `WhyTextCoreSmokeTests`, `WhyTextStateMachineTests`, `scripts/ux-audit.py`, `scripts/state-audit.py`, `bash -n` + `shellcheck`).
 - Local git hooks (`.githooks/pre-commit`, `.githooks/pre-push`): enable with `git config core.hooksPath .githooks`.
-- **Before committing UI, microcopy, or persistence schema changes**: review `git diff` against `CODING_STANDARDS.md`.
+- **Before committing UI, microcopy, persistence schema, or multi-file lifecycle/state-machine changes**: dispatch a review pass against `CODING_STANDARDS.md`.
 - **After code changes**: once `./scripts/check.sh` passes (and the diff passes review), proactively commit and push.
 
 ## Architecture & navigation

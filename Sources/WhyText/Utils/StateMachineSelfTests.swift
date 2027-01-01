@@ -22,6 +22,11 @@ public enum StateMachineSelfTests {
         testRichSelectionToRenderedMarkdownPipeline()
         await testNonActivatingHoverAndTooltipInvariants()
         await testStreamingPanelDynamicHeightFit()
+        try await testUpdateCheckerPreservesAvailableUpdateAcrossRecheckFailure()
+        try await testUpdateDownloadDelegateLifecycle()
+        await testSelectionBubbleRePresentMidDismiss()
+        testGestureTrackerDistinguishesDragFromJitter()
+        try await testFollowUpRetryAndCancelTransitions()
     }
 
     // MARK: - LLMClient cancellation
@@ -1487,6 +1492,340 @@ public enum StateMachineSelfTests {
 
         controller.close()
         await settle(0.2)
+    }
+
+    // MARK: - UpdateChecker re-check & failure preservation
+
+    @MainActor
+    private static func testUpdateCheckerPreservesAvailableUpdateAcrossRecheckFailure() async throws {
+        final class MockState: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _shouldFail = false
+            private var _releaseVersion = "v2.0.0"
+
+            func set(shouldFail: Bool, releaseVersion: String? = nil) {
+                lock.lock()
+                _shouldFail = shouldFail
+                if let releaseVersion { _releaseVersion = releaseVersion }
+                lock.unlock()
+            }
+
+            func snapshot() -> (shouldFail: Bool, releaseVersion: String) {
+                lock.lock()
+                defer { lock.unlock() }
+                return (_shouldFail, _releaseVersion)
+            }
+        }
+
+        let mock = MockState()
+        let session = makeMockSession { _ in
+            let (shouldFail, releaseVersion) = mock.snapshot()
+            if shouldFail {
+                throw URLError(.notConnectedToInternet)
+            }
+            let body = """
+            {
+              "tag_name": "\(releaseVersion)",
+              "html_url": "https://github.com/lima1217/whytext/releases/tag/\(releaseVersion)",
+              "assets": [
+                {
+                  "name": "WhyText-\(releaseVersion.dropFirst())-mac.zip",
+                  "browser_download_url": "https://github.com/lima1217/whytext/releases/download/\(releaseVersion)/WhyText.zip"
+                }
+              ]
+            }
+            """
+            return (200, Data(body.utf8))
+        }
+
+        let checker = UpdateChecker(
+            session: session,
+            currentVersion: SemanticVersion("1.0.0")
+        )
+        defer { session.invalidateAndCancel() }
+        await checker.check()
+        expect(checker.availableUpdate?.version == SemanticVersion("2.0.0"),
+               "initial check should discover 2.0.0")
+
+        // A failing re-check must preserve the previously discovered update.
+        mock.set(shouldFail: true)
+        await checker.check()
+        expect(checker.availableUpdate?.version == SemanticVersion("2.0.0"),
+               "failed re-check must preserve previously discovered update")
+        if case .failed(_, let previous) = checker.state {
+            expect(previous?.info.version == SemanticVersion("2.0.0"),
+                   "failed state must carry previous discovered update")
+        } else {
+            fail("expected .failed state after offline re-check, got \(checker.state)")
+        }
+
+        // Direct checking state check: exposing previous update keeps it visible while re-checking.
+        let checkTask = Task { await checker.check() }
+        await Task.yield()
+        if checker.isChecking {
+            expect(checker.availableUpdate?.version == SemanticVersion("2.0.0"),
+                   "availableUpdate must stay visible while re-checking")
+        }
+        await checkTask.value
+
+        // Once caught up, the update clears cleanly to .upToDate.
+        mock.set(shouldFail: false, releaseVersion: "v1.0.0")
+        await checker.check()
+        expect(checker.availableUpdate == nil, "upToDate check should clear availableUpdate")
+        if case .upToDate = checker.state {
+            // expected
+        } else {
+            fail("expected .upToDate state, got \(checker.state)")
+        }
+    }
+
+    // MARK: - UpdateDownloadDelegate lifecycle
+
+    private static func testUpdateDownloadDelegateLifecycle() async throws {
+        // 1. Cancelling before start causes start() to return false and throw CancellationError.
+        let cancelFirst = UpdateDownloadDelegate(
+            destination: FileManager.default.temporaryDirectory.appendingPathComponent("unused-\(UUID().uuidString)"),
+            onProgress: { _ in }
+        )
+        cancelFirst.cancel()
+        var started = true
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                started = cancelFirst.start(continuation: continuation)
+            }
+            fail("cancelled delegate must throw CancellationError")
+        } catch is CancellationError {
+            expect(!started, "start() must return false when already cancelled")
+        }
+
+        // 2. Failure recorded before didCompleteWithError(nil) surfaces on completion,
+        //    and a duplicate didCompleteWithError is an idempotent no-op.
+        let moveFail = UpdateDownloadDelegate(
+            destination: FileManager.default.temporaryDirectory.appendingPathComponent("unused-\(UUID().uuidString)"),
+            onProgress: { _ in }
+        )
+        let dummySession = URLSession(configuration: .ephemeral)
+        let dummyTask = dummySession.downloadTask(with: URL(string: "https://example.test/file.zip")!)
+        defer { dummySession.invalidateAndCancel() }
+
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let ok = moveFail.start(continuation: continuation)
+                precondition(ok)
+                moveFail.recordFailure(UpdateInstaller.InstallError.downloadFailed(503))
+                moveFail.urlSession(dummySession, task: dummyTask, didCompleteWithError: nil)
+                moveFail.urlSession(dummySession, task: dummyTask, didCompleteWithError: nil)
+            }
+            fail("recorded failure must be thrown on completion")
+        } catch UpdateInstaller.InstallError.downloadFailed(503) {
+            // expected
+        } catch {
+            fail("unexpected error: \(error)")
+        }
+
+        // 3. Explicit cancel() wins over an earlier recordFailure(_:).
+        let cancelWins = UpdateDownloadDelegate(
+            destination: FileManager.default.temporaryDirectory.appendingPathComponent("unused-\(UUID().uuidString)"),
+            onProgress: { _ in }
+        )
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let ok = cancelWins.start(continuation: continuation)
+                precondition(ok)
+                cancelWins.recordFailure(UpdateInstaller.InstallError.downloadFailed(500))
+                cancelWins.cancel()
+                cancelWins.urlSession(dummySession, task: dummyTask, didCompleteWithError: nil)
+            }
+            fail("cancel() must throw CancellationError even after recordFailure")
+        } catch is CancellationError {
+            // expected
+        }
+    }
+
+    // MARK: - SelectionBubbleController mid-dismiss re-present
+
+    @MainActor
+    private static func testSelectionBubbleRePresentMidDismiss() async {
+        let bubble = SelectionBubbleController()
+        bubble.show(at: NSPoint(x: 200, y: 200))
+        expect(bubble.isVisible, "bubble should be visible after show()")
+
+        bubble.hide()
+        expect(!bubble.isVisible, "bubble reports hidden immediately while dismissing")
+
+        // Re-present before the fade-out animation finishes.
+        bubble.show(at: NSPoint(x: 240, y: 240))
+        expect(bubble.isVisible, "re-presented bubble should be visible immediately")
+
+        // Wait well past PanelChromeMotion.dismissDuration (140ms) to prove stale completion stays inert.
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        expect(bubble.isVisible, "stale dismiss completion must not close the newly shown bubble")
+
+        bubble.hide()
+        let hidden = await waitUntil(timeout: 1.0) { !bubble.isVisible }
+        expect(hidden, "bubble should be hidden after final dismiss finishes")
+    }
+
+    // MARK: - GestureTracker drag vs jitter
+
+    private static func testGestureTrackerDistinguishesDragFromJitter() {
+        let tracker = GestureTracker()
+
+        // No mouseDown -> nil outcome.
+        expect(tracker.consumeMouseUp(at: NSPoint(x: 10, y: 10), dragThreshold: 4) == nil,
+               "mouseUp without mouseDown must return nil")
+
+        // Small jitter with leftMouseDragged event must NOT count as drag selection.
+        tracker.mouseDown(at: NSPoint(x: 100, y: 100))
+        tracker.mouseDragged()
+        let jitter = tracker.consumeMouseUp(at: NSPoint(x: 101, y: 102), dragThreshold: 4)
+        expect(jitter?.sawDragEvent == true, "jitter records drag event")
+        expect(jitter?.didDragSelect == false, "sub-threshold drag must not trigger selection")
+
+        // Real pointer travel counts as drag selection.
+        tracker.mouseDown(at: NSPoint(x: 100, y: 100))
+        tracker.mouseDragged()
+        let drag = tracker.consumeMouseUp(at: NSPoint(x: 112, y: 100), dragThreshold: 4)
+        expect(drag?.didDragSelect == true, "drag past threshold triggers selection")
+
+        // Second mouseUp after consume returns nil.
+        expect(tracker.consumeMouseUp(at: NSPoint(x: 120, y: 100), dragThreshold: 4) == nil,
+               "gesture must reset to idle after consumption")
+    }
+
+    // MARK: - FollowUpTurn retry & cancel transitions
+
+    @MainActor
+    private static func testFollowUpRetryAndCancelTransitions() async throws {
+        final class FailureSwitch: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _shouldFail = true
+
+            func set(_ value: Bool) {
+                lock.lock()
+                _shouldFail = value
+                lock.unlock()
+            }
+
+            func get() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return _shouldFail
+            }
+        }
+
+        let shouldFail = FailureSwitch()
+        let mockSession = makeMockSession { _ in
+            if shouldFail.get() {
+                return (500, Data(#"{"error":{"message":"boom"}}"#.utf8))
+            }
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant","content":"answer"}}]}"#.utf8))
+        }
+
+        let suiteName = "WhyText.SelfTest.FollowUp.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let keychain = APIKeychainStore(service: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SettingsStore(
+            apiKeychainStore: keychain,
+            userDefaults: defaults
+        )
+        guard let providerID = store.selectedProviderID else {
+            fail("default provider should exist")
+            return
+        }
+        store.saveAPIKey("sk-test", for: providerID)
+        defer { _ = keychain.deleteAPIKey(for: providerID) }
+        store.enableStreaming = false
+
+        let model = AppModel(
+            settingsStore: store,
+            historyStore: HistoryStore(fileURL: nil),
+            readingMemory: ReadingMemoryStore(directory: nil),
+            llmClient: LLMClient(session: mockSession)
+        )
+        model.panelState.selectedText = "hello"
+        model.panelState.lastInputText = "hello"
+        model.panelState.targetLanguage = .simplifiedChinese
+        model.panelState.content = .result(PanelResultState(
+            text: "你好",
+            streaming: .idle,
+            conversation: [
+                ConversationMessage(role: .user, content: "hello"),
+                ConversationMessage(role: .assistant, content: "你好"),
+            ]
+        ))
+
+        // 1. Failing follow-up transitions to .failed.
+        expect(model.askFollowUp("why?"), "askFollowUp should start")
+        let didFail = await waitUntil(timeout: 2.0) {
+            if case .failed = model.panelState.followUps.first?.status { return true }
+            return false
+        }
+        expect(didFail, "expected failed follow-up turn")
+        expect(model.panelState.followUps.count == 1, "failed follow-up remains visible for retry")
+        guard let failedTurn = model.panelState.followUps.first, case .failed = failedTurn.status else {
+            return
+        }
+
+        // 2. Retry replaces the failed turn atomically (never coexisting with a duplicate).
+        shouldFail.set(false)
+        model.retryFollowUp(id: failedTurn.id)
+        expect(model.panelState.followUps.count == 1,
+               "retryFollowUp must replace failed turn instead of appending a duplicate")
+        let didComplete = await waitUntil(timeout: 2.0) {
+            if case .completed = model.panelState.followUps.first?.status { return true }
+            return false
+        }
+        expect(didComplete, "expected completed follow-up turn after retry")
+        if case .completed(let answer) = model.panelState.followUps.first?.status {
+            expect(answer == "answer", "retried follow-up should complete with answer")
+        }
+        expect(model.panelState.conversation.count == 4, "completed follow-up appends user+assistant messages")
+
+        // 3. Cancelled follow-up drops cleanly and leaves conversation untouched.
+        //    Mock returns HTTP 200 if NOT cancelled, so completion only passes when cancel took effect.
+        let slowSession = makeMockSession { _ in
+            Thread.sleep(forTimeInterval: 0.15)
+            return (200, Data(#"{"choices":[{"message":{"role":"assistant","content":"should-not-commit"}}]}"#.utf8))
+        }
+        defer { slowSession.invalidateAndCancel() }
+        let cancelModel = AppModel(
+            settingsStore: store,
+            historyStore: HistoryStore(fileURL: nil),
+            readingMemory: ReadingMemoryStore(directory: nil),
+            llmClient: LLMClient(session: slowSession)
+        )
+        cancelModel.panelState.selectedText = "hello"
+        cancelModel.panelState.lastInputText = "hello"
+        cancelModel.panelState.targetLanguage = .simplifiedChinese
+        cancelModel.panelState.content = .result(PanelResultState(
+            text: "你好",
+            streaming: .idle,
+            conversation: [
+                ConversationMessage(role: .user, content: "hello"),
+                ConversationMessage(role: .assistant, content: "你好"),
+            ]
+        ))
+        expect(cancelModel.askFollowUp("cancel me"), "slow follow-up should start")
+        expect(!cancelModel.askFollowUp("second"), "askFollowUp must reject concurrent requests while busy")
+        cancelModel.cancelCurrentRequest()
+        let didCancel = await waitUntil(timeout: 2.0) {
+            !cancelModel.panelState.isLoading && cancelModel.panelState.followUps.isEmpty
+        }
+        expect(didCancel, "cancelled follow-up turn must be removed")
+        expect(cancelModel.panelState.conversation.count == 2, "cancelled follow-up must not mutate conversation")
+    }
+
+    @MainActor
+    private static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return condition()
     }
 
     private static func requestBodyData(from request: URLRequest) -> Data? {

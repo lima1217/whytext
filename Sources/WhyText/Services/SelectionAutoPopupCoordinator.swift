@@ -335,7 +335,7 @@ final class SelectionAutoPopupCoordinator {
 }
 
 /// Thread-safe mouse gesture state for global event monitors.
-private final class GestureTracker: @unchecked Sendable {
+final class GestureTracker: @unchecked Sendable {
     private enum State {
         case idle
         case pointerDown(location: NSPoint, sawDragEvent: Bool)

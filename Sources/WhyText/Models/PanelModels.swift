@@ -35,15 +35,6 @@ struct PanelState: Equatable {
         }
     }
 
-    var isResultPhase: Bool {
-        switch content {
-        case .loading, .result:
-            true
-        case .input, .error:
-            false
-        }
-    }
-
     var isFromHistory: Bool {
         if case .result(let result) = content {
             return result.origin == .history
@@ -73,13 +64,6 @@ struct PanelState: Equatable {
         error?.message
     }
 
-    var errorNeedsSettings: Bool {
-        if case .openSettings = error?.action {
-            return true
-        }
-        return false
-    }
-
     var errorSystemSettingsURL: URL? {
         if case .openSystemSettings(let url) = error?.action {
             return url
@@ -94,20 +78,6 @@ struct PanelState: Equatable {
         case .result(let result):
             if case .answeringFollowUp(_, _, let activity) = result.streaming {
                 return activity
-            }
-            return nil
-        case .input, .error:
-            return nil
-        }
-    }
-
-    var requestStartedAt: Date? {
-        switch content {
-        case .loading(let loading):
-            return loading.startedAt
-        case .result(let result):
-            if case .answeringFollowUp(_, let startedAt, _) = result.streaming {
-                return startedAt
             }
             return nil
         case .input, .error:
@@ -150,7 +120,13 @@ struct PanelState: Equatable {
 
     /// Whether result-level titlebar actions (thinking re-translate, copy) should appear.
     var showsResultTitlebarActions: Bool {
-        isResultPhase && lastInputText != nil
+        guard lastInputText != nil else { return false }
+        switch content {
+        case .loading, .result:
+            return true
+        case .input, .error:
+            return false
+        }
     }
 
     var canCopyResult: Bool {
@@ -159,7 +135,7 @@ struct PanelState: Equatable {
     }
 
     var canRetranslateWithReasoning: Bool {
-        lastInputText != nil && isResultPhase && !isLoading
+        showsResultTitlebarActions && !isLoading
     }
 
     // MARK: - Mutating helpers

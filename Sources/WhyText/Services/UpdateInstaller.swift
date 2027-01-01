@@ -167,7 +167,7 @@ final class UpdateInstaller: Sendable {
     }
 
     private func download(_ url: URL, to destination: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws {
-        let delegate = DownloadDelegate(destination: destination, onProgress: onProgress)
+        let delegate = UpdateDownloadDelegate(destination: destination, onProgress: onProgress)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
@@ -183,7 +183,7 @@ final class UpdateInstaller: Sendable {
     }
 }
 
-private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private enum State {
         case idle
         case awaiting(CheckedContinuation<Void, Error>)
@@ -296,7 +296,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
         }
     }
 
-    private func recordFailure(_ error: Error) {
+    func recordFailure(_ error: Error) {
         lock.lock()
         if case .awaiting(let continuation) = state {
             state = .failedBeforeCompletion(continuation, error)

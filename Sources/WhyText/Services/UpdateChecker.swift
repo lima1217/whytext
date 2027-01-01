@@ -20,12 +20,29 @@ final class UpdateChecker: ObservableObject {
         case failed(String)
     }
 
+    struct DiscoveredUpdate: Equatable {
+        var info: AvailableUpdate
+        var checkedAt: Date
+        var install: InstallState
+    }
+
     enum State: Equatable {
         case idle
-        case checking
+        case checking(previous: DiscoveredUpdate?)
         case upToDate(checkedAt: Date)
-        case updateAvailable(AvailableUpdate, checkedAt: Date, install: InstallState)
-        case failed(String)
+        case updateAvailable(DiscoveredUpdate)
+        case failed(String, previous: DiscoveredUpdate?)
+
+        var discoveredUpdate: DiscoveredUpdate? {
+            switch self {
+            case .updateAvailable(let update):
+                return update
+            case .checking(let previous), .failed(_, let previous):
+                return previous
+            case .idle, .upToDate:
+                return nil
+            }
+        }
     }
 
     private enum ScheduleState {
@@ -40,8 +57,7 @@ final class UpdateChecker: ObservableObject {
     @Published private(set) var state: State = .idle
 
     var availableUpdate: AvailableUpdate? {
-        if case .updateAvailable(let update, _, _) = state { return update }
-        return nil
+        state.discoveredUpdate?.info
     }
 
     var isChecking: Bool {
@@ -50,29 +66,24 @@ final class UpdateChecker: ObservableObject {
     }
 
     var installState: InstallState {
-        if case .updateAvailable(_, _, let install) = state { return install }
-        return .idle
-    }
-
-    var lastCheckedAt: Date? {
-        switch state {
-        case .upToDate(let date), .updateAvailable(_, let date, _):
-            date
-        case .idle, .checking, .failed:
-            nil
-        }
+        state.discoveredUpdate?.install ?? .idle
     }
 
     /// Nil for unbundled development builds, which never check automatically.
-    let currentVersion: SemanticVersion? = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        .flatMap(SemanticVersion.init)
+    let currentVersion: SemanticVersion?
 
     private let session: URLSession
     private let installer = UpdateInstaller()
+    private var checkGeneration = 0
     private nonisolated(unsafe) var scheduleState: ScheduleState = .disabled
 
-    init(session: URLSession = .shared) {
+    init(
+        session: URLSession = .shared,
+        currentVersion: SemanticVersion? = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+            .flatMap(SemanticVersion.init)
+    ) {
         self.session = session
+        self.currentVersion = currentVersion
     }
 
     deinit {
@@ -105,17 +116,19 @@ final class UpdateChecker: ObservableObject {
 
     func check() async {
         guard !isChecking, !isInstalling else { return }
+        let previous = state.discoveredUpdate
         guard let currentVersion else {
-            state = .failed(L10n.t("开发版本没有版本号，无法检查更新。"))
+            state = .failed(L10n.t("开发版本没有版本号，无法检查更新。"), previous: previous)
             return
         }
 
-        let previousUpdate = availableUpdate
-        let previousInstall = installState
-        state = .checking
+        checkGeneration += 1
+        let generation = checkGeneration
+        state = .checking(previous: previous)
         do {
             let release = try await fetchLatestRelease()
-            guard !isInstalling else { return }
+            guard checkGeneration == generation, !isInstalling else { return }
+            let latestKnown = state.discoveredUpdate
             let checkedAt = Date()
             if let latest = SemanticVersion(release.tag_name), latest > currentVersion {
                 let asset = release.assets.first { $0.name.hasPrefix("WhyText-") && $0.name.hasSuffix("-mac.zip") }
@@ -124,15 +137,14 @@ final class UpdateChecker: ObservableObject {
                     pageURL: release.html_url,
                     downloadURL: asset?.browser_download_url
                 )
-                let nextInstall = (previousUpdate == nextUpdate) ? previousInstall : .idle
-                state = .updateAvailable(nextUpdate, checkedAt: checkedAt, install: nextInstall)
+                let nextInstall = (latestKnown?.info == nextUpdate) ? (latestKnown?.install ?? .idle) : .idle
+                state = .updateAvailable(DiscoveredUpdate(info: nextUpdate, checkedAt: checkedAt, install: nextInstall))
             } else {
                 state = .upToDate(checkedAt: checkedAt)
             }
         } catch {
-            if !isInstalling {
-                state = .failed(error.localizedDescription)
-            }
+            guard checkGeneration == generation, !isInstalling else { return }
+            state = .failed(error.localizedDescription, previous: state.discoveredUpdate)
         }
     }
 
@@ -155,40 +167,36 @@ final class UpdateChecker: ObservableObject {
 
     /// Downloads, verifies, and installs the available update, then relaunches.
     func installUpdate() {
-        guard case .updateAvailable(let update, let checkedAt, let install) = state else { return }
-        switch install {
-        case .downloading, .installing:
-            return
-        case .idle, .failed:
-            break
-        }
+        guard !isChecking, !isInstalling, let discovered = state.discoveredUpdate else { return }
+        let update = discovered.info
         guard let downloadURL = update.downloadURL, installer.canInstallInPlace else {
             openDownloadPage()
             return
         }
 
-        state = .updateAvailable(update, checkedAt: checkedAt, install: .downloading(0))
+        state = .updateAvailable(DiscoveredUpdate(info: update, checkedAt: discovered.checkedAt, install: .downloading(0)))
         Task {
             do {
                 try await installer.install(version: update.version, from: downloadURL) { fraction in
                     Task { @MainActor [weak self] in
                         guard let self,
-                              case .updateAvailable(let activeUpdate, let activeDate, .downloading(let current)) = self.state,
-                              activeUpdate == update else { return }
+                              let active = self.state.discoveredUpdate,
+                              active.info == update,
+                              case .downloading(let current) = active.install else { return }
                         if fraction >= 1 {
-                            self.state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .installing)
+                            self.state = .updateAvailable(DiscoveredUpdate(info: active.info, checkedAt: active.checkedAt, install: .installing))
                         } else if fraction > current {
-                            self.state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .downloading(fraction))
+                            self.state = .updateAvailable(DiscoveredUpdate(info: active.info, checkedAt: active.checkedAt, install: .downloading(fraction)))
                         }
                     }
                 }
-                if case .updateAvailable(let activeUpdate, let activeDate, _) = state, activeUpdate == update {
-                    state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .installing)
+                if let active = state.discoveredUpdate, active.info == update {
+                    state = .updateAvailable(DiscoveredUpdate(info: active.info, checkedAt: active.checkedAt, install: .installing))
                 }
                 installer.relaunch()
             } catch {
-                if case .updateAvailable(let activeUpdate, let activeDate, _) = state, activeUpdate == update {
-                    state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .failed(error.localizedDescription))
+                if let active = state.discoveredUpdate, active.info == update {
+                    state = .updateAvailable(DiscoveredUpdate(info: active.info, checkedAt: active.checkedAt, install: .failed(error.localizedDescription)))
                 }
             }
         }
