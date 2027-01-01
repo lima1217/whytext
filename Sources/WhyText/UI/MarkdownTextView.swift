@@ -385,9 +385,15 @@ enum MarkdownRenderer {
 
         let sanitized = NSMutableAttributedString(attributedString: selection)
         let fullRange = NSRange(location: 0, length: sanitized.length)
-        sanitized.removeAttribute(.whyTextBlockquote, range: fullRange)
-        sanitized.removeAttribute(.whyTextCodeBlock, range: fullRange)
-        sanitized.removeAttribute(.whyTextInlineCode, range: fullRange)
+        var privateKeys: Set<NSAttributedString.Key> = []
+        sanitized.enumerateAttributes(in: fullRange, options: []) { attrs, _, _ in
+            for key in attrs.keys where key.rawValue.hasPrefix("WhyText") {
+                privateKeys.insert(key)
+            }
+        }
+        for key in privateKeys {
+            sanitized.removeAttribute(key, range: fullRange)
+        }
         sanitized.removeAttribute(.baselineOffset, range: fullRange)
 
         let item = NSPasteboardItem()

@@ -15,7 +15,7 @@ macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`
 - **Translation pipeline**: `Sources/WhyText/AppModel.swift` → `Services/TranslationSession.swift` → `Services/PromptRunner.swift` → `Services/LLMClient.swift`.
 - **Floating panel, selection HUD & menu bar**: `UI/FloatingPanelView.swift`, `Services/FloatingPanelController.swift`, `Services/SelectionBubbleController.swift`, `UI/MenuBarView.swift`.
 - **Settings**: `UI/SettingsDesignSystem.swift` (`SettingsPane`), `UI/SettingsView.swift`, and `UI/*SettingsView.swift` (auto-discovered by `scripts/ux-audit.py`).
-- **Persistence stores**: `Stores/SettingsStore.swift` (+ `SettingsStore+PromptDefaults.swift`), `Stores/HistoryStore.swift`, `Stores/ReadingMemoryStore.swift`.
+- **Persistence stores**: `Stores/SettingsStore.swift` (+ `SettingsStore+PromptDefaults.swift`), `Stores/HistoryStore.swift`, `Stores/ReadingMemoryStore.swift` (runtime data: `~/Library/Application Support/<bundle-id>/recent-results.json` & `memory/`).
 - **Tests** (executable SwiftPM targets, not `Tests/`): `Sources/WhyTextCoreSmokeTests/main.swift` and `Sources/WhyText/Utils/StateMachineSelfTests.swift`.
 
 ## Interface & localization

@@ -5,4 +5,13 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-exec ./scripts/check.sh
+./scripts/check.sh
+
+installed_plist="/Applications/WhyText.app/Contents/Info.plist"
+if [[ -f "$installed_plist" ]]; then
+    head_commit="$(git rev-parse --short HEAD 2>/dev/null || true)"
+    installed_commit="$(/usr/libexec/PlistBuddy -c 'Print :WhyTextGitCommit' "$installed_plist" 2>/dev/null || echo unknown)"
+    if [[ -n "$head_commit" && "$installed_commit" != "$head_commit" ]]; then
+        echo "Note: /Applications/WhyText.app ($installed_commit) lags behind HEAD ($head_commit); run scripts/build-app.sh --install to test locally." >&2
+    fi
+fi
