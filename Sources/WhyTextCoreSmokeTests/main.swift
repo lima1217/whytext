@@ -199,6 +199,55 @@ enum WhyTextCoreSmokeTests {
             "HTML ordered list beats flattened AX text with inline numbers"
         )
 
+        // Browser AX-vs-HTML drift matrix: every structurally richer candidate must satisfy
+        // monotonicity, antisymmetry, irreflexivity, and same-length unrelated rejection.
+        let richUpgradeFixtures: [(name: String, rich: String, degraded: String)] = [
+            (
+                "chromium-inline-bullets",
+                roamMarkdown,
+                roamAXFlattened
+            ),
+            (
+                "webkit-hollow-and-square-bullets",
+                "Permissions\n\n- Read access for viewers.\n- Write access for editors.",
+                "Permissions◦ Read access for viewers.▪ Write access for editors."
+            ),
+            (
+                "ordered-list-inline-numbers",
+                orderedMarkdown,
+                orderedAXFlattened
+            ),
+            (
+                "nested-list-with-curly-quotes",
+                "Guide\n\n- Outer “alpha” item\n  - Inner ‘beta’ subitem",
+                "Guide• Outer \"alpha\" item◦ Inner 'beta' subitem"
+            ),
+            (
+                "links-and-list-over-plain-newlines",
+                "See [Docs](https://example.com/docs)\n\n- First rule\n- Second rule",
+                "See Docs\nFirst rule\nSecond rule"
+            ),
+        ]
+        for fixture in richUpgradeFixtures {
+            expect(
+                RichSelectionMatcher.shouldPreferRichCandidate(rich: fixture.rich, over: fixture.degraded),
+                "fixture \(fixture.name): rich candidate must beat degraded baseline"
+            )
+            expect(
+                !RichSelectionMatcher.shouldPreferRichCandidate(rich: fixture.degraded, over: fixture.rich),
+                "fixture \(fixture.name): degraded baseline must never overwrite rich candidate (antisymmetry)"
+            )
+            expect(
+                !RichSelectionMatcher.shouldPreferRichCandidate(rich: fixture.rich, over: fixture.rich),
+                "fixture \(fixture.name): identical rich candidate must not self-replace (irreflexivity)"
+            )
+            let unrelatedSameLength = String(repeating: "z", count: max(1, fixture.degraded.count))
+            expect(
+                !RichSelectionMatcher.shouldPreferRichCandidate(rich: unrelatedSameLength, over: fixture.degraded),
+                "fixture \(fixture.name): unrelated clipboard text of equal length must be rejected"
+            )
+        }
+
         // MarkdownDisplayNormalizer promotes single-newline prose breaks without breaking code/lists/quotes.
         let singleNewlineProse = "第一段。\n第二段。\n\n- 项一\n- 项二\n\n> 引用一\n> 引用二\n\n```\nline1\nline2\n```\n尾段。"
         let normalized = MarkdownDisplayNormalizer.normalizeForDisplay(singleNewlineProse)

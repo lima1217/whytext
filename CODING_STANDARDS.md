@@ -16,6 +16,10 @@ Semantic review rubric for UI and copy diffs. Static lint and invariant checks l
 - **Exhaustive UI state coverage**: every new view or flow handles empty, loading, error, and missing-TCC-permission states, or documents in the diff why a state is unreachable.
 - **Non-activating panel hover & tooltips**: never use SwiftUI `.onHover` in `.nonactivatingPanel` surfaces or shared controls embedded in them — use `onActiveAlwaysHover` / `ActiveAlwaysHoverTracker` (`NSTrackingArea` with `.activeAlways`). Every interactive `.nonactivatingPanel` must set `allowsToolTipsWhenApplicationIsInactive = true`; titlebar accessory icon buttons must use `TitlebarIconButton` + `PanelTooltipController` (never raw `.help(...)`) so hover feedback and tooltips work while the host app stays active and over disabled states.
 
+## Rich Selection & Markdown Pipeline
+
+- **Monotonic rich-selection matching**: changes to `HTMLToMarkdownConverter`, `RichSelectionMatcher`, `SelectionReader`, `ClipboardSelectionFallbackService`, or `MarkdownDisplayNormalizer` must preserve structure monotonicity (links > Markdown list items > paragraph breaks), antisymmetry, and browser-AX drift resilience (flattened inline bullets/numbers, curly vs. straight quotes). Update the fixture matrix in `WhyTextCoreSmokeTests` and the end-to-end `NSPasteboard` → `MarkdownRenderer` contract test in `StateMachineSelfTests.swift` whenever adding a new HTML/Markdown structure or selection heuristic.
+
 ## Persistence Backward Compatibility
 
 - **Non-breaking schema evolution**: changes to `PersistedSettings` (`UserDefaults`), `HistoryCacheKey` (`recent-results.json`), `LookupRecord` (`memory/lookups.jsonl`), or `GlossaryEntry` (`memory/glossary.json`) must decode existing on-disk data without wiping valid user state or misrouting removed variants. Validate per-entry fallback or migration tests in `StateMachineSelfTests.swift` / `WhyTextCoreSmokeTests/main.swift`.

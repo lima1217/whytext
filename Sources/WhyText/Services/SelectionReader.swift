@@ -98,7 +98,7 @@ final class SelectionReader {
         return upgraded
     }
 
-    private func shouldUpgradeWithClipboard(_ selection: Result) -> Bool {
+    func shouldUpgradeWithClipboard(_ selection: Result) -> Bool {
         guard selection.isRichTextCandidate || isHTTPDocument(selection.source) else {
             return false
         }

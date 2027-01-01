@@ -18,6 +18,7 @@ public enum StateMachineSelfTests {
         try await testTranslationReasoningModePayloadsAndIsolation()
         testPanelTitlebarActionAvailability()
         testMarkdownRenderingParagraphsAndLinks()
+        testRichSelectionToRenderedMarkdownPipeline()
         await testNonActivatingHoverAndTooltipInvariants()
     }
 
@@ -920,6 +921,110 @@ public enum StateMachineSelfTests {
             plainSinglePara.instructions?.contains("保留原文中的 Markdown 行内链接") == false,
             "plain request without links must omit link-preservation hint"
         )
+    }
+
+    // MARK: - Rich selection → pasteboard → prompt → rendered list pipeline
+
+    private static func testRichSelectionToRenderedMarkdownPipeline() {
+        // 1. Private NSPasteboard carrying BOTH `.html` (tight Markdown list) and `.string`
+        //    (plain text with extra blank lines) must preserve HTML list markers.
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let docsHTML = """
+        <html><body><!--StartFragment-->
+        <div><h2 id="roles">Roles</h2><button aria-label="Copy link"><svg><path d="M0 0"></path></svg></button></div>
+        <ul>
+        <li>People, groups and a session&#x27;s agents get a role at a place or on a thing.</li>
+        <li>What a role lets one do with a kind of thing are that kind&#x27;s ticks.</li>
+        </ul>
+        <!--EndFragment--></body></html>
+        """
+        let plainWithExtraBlanks = """
+        Roles
+
+        People, groups and a session's agents get a role at a place or on a thing.
+
+        What a role lets one do with a kind of thing are that kind's ticks.
+        """
+        pasteboard.clearContents()
+        pasteboard.setData(Data(docsHTML.utf8), forType: .html)
+        pasteboard.setString(plainWithExtraBlanks, forType: .string)
+
+        let extracted = ClipboardSelectionFallbackService.readRichMarkdown(
+            from: pasteboard,
+            baseURL: URL(string: "https://docs.earendil.com/pi/latest/roam")
+        )
+        expect(
+            extracted == "Roles\n\n- People, groups and a session's agents get a role at a place or on a thing.\n- What a role lets one do with a kind of thing are that kind's ticks.",
+            "pasteboard HTML list must win over plain text with extra blank lines, got: \(extracted?.debugDescription ?? "nil")"
+        )
+
+        // 2. SelectionReader must still attempt clipboard upgrade when AX text has links + `\n\n`
+        //    but also contains flattened inline `•` bullets.
+        let reader = SelectionReader()
+        let axWithLinkAndBullet = SelectionReader.Result(
+            text: "See [Roam](https://docs.earendil.com/pi/latest/roam)\n\nRoles• First item.• Second item.",
+            isRichTextCandidate: true
+        )
+        expect(
+            reader.shouldUpgradeWithClipboard(axWithLinkAndBullet),
+            "AX text containing raw bullets must still trigger clipboard rich upgrade"
+        )
+
+        // 3. Flattened AX text upgrades to pasteboard Markdown, and the rendered LLM request
+        //    carries explicit list-preservation instructions.
+        let flattenedAX = "Roles• People, groups and a session's agents get a role at a place or on a thing.• What a role lets one do with a kind of thing are that kind's ticks."
+        guard let richMarkdown = extracted else {
+            fail("expected rich Markdown from pasteboard")
+            return
+        }
+        expect(
+            RichSelectionMatcher.shouldPreferRichCandidate(rich: richMarkdown, over: flattenedAX),
+            "pipeline must upgrade flattened AX list to pasteboard Markdown list"
+        )
+        let prompt = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: richMarkdown,
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+            stream: false,
+            includeStructureHint: true
+        ).renderedMessages()
+        expect(
+            prompt.instructions?.contains("Markdown 列表标记") == true,
+            "multi-line list request must instruct model to preserve Markdown list markers"
+        )
+
+        // 4. Both standard Markdown (`- `) and Unicode-bullet (`• `) model outputs render as
+        //    real hanging-indent lists with tight sibling spacing in the floating panel.
+        let outputsToVerify = [
+            "角色\n\n- 人员、群组和会话中的智能体可以获得角色。\n- 角色允许执行的操作由勾选项决定。",
+            "角色\n• 人员、群组和会话中的智能体可以获得角色。\n• 角色允许执行的操作由勾选项决定。",
+        ]
+        let bodySize: CGFloat = 15
+        for output in outputsToVerify {
+            let rendered = MarkdownRenderer.renderNSAttributedString(output, fontSize: bodySize)
+            let ns = rendered.string as NSString
+            expect(
+                rendered.string.contains("• 人员、群组") && rendered.string.contains("\n• 角色允许"),
+                "list output must render both bullet items on separate lines, got: \(rendered.string.debugDescription)"
+            )
+            let item1Range = ns.range(of: "人员、群组")
+            expect(item1Range.location != NSNotFound, "first list item must be present")
+            if item1Range.location != NSNotFound,
+               let style = rendered.attribute(.paragraphStyle, at: item1Range.location, effectiveRange: nil) as? NSParagraphStyle {
+                expect(
+                    style.headIndent > 0 && style.firstLineHeadIndent == 0,
+                    "rendered list item must use hanging indent"
+                )
+                expect(
+                    style.paragraphSpacing < round(bodySize * 0.65),
+                    "sibling list items must use tight list spacing"
+                )
+            }
+        }
     }
 
     // MARK: - Non-activating hover & tooltip invariants

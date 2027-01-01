@@ -1076,6 +1076,15 @@ public enum RichSelectionMatcher {
                 || scalar == "\u{25AB}" || scalar == "\u{2023}" || scalar == "\u{2043}" {
                 continue
             }
+            // Normalize typographic quotes so AX vs HTML quote-style drift stays aligned.
+            if scalar == "\u{2018}" || scalar == "\u{2019}" {
+                result.unicodeScalars.append("'")
+                continue
+            }
+            if scalar == "\u{201C}" || scalar == "\u{201D}" {
+                result.unicodeScalars.append("\"")
+                continue
+            }
             result.unicodeScalars.append(scalar)
         }
         return result
