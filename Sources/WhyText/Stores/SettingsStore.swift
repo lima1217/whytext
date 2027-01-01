@@ -27,8 +27,13 @@ final class SettingsStore: ObservableObject {
     @Published var autoCheckForUpdates: Bool
     @Published var interfaceLanguage: InterfaceLanguage
 
+    private enum PersistState {
+        case idle
+        case scheduled(DispatchWorkItem)
+    }
+
     private var cancellables = Set<AnyCancellable>()
-    private var persistWorkItem: DispatchWorkItem?
+    private var persistState: PersistState = .idle
     private let userDefaultsKey = "WhyText.Settings.v1"
     private let userDefaults: UserDefaults
     private let apiKeychainStore: APIKeychainStore
@@ -278,13 +283,16 @@ final class SettingsStore: ObservableObject {
     }
 
     private func schedulePersist() {
-        persistWorkItem?.cancel()
+        if case .scheduled(let existing) = persistState {
+            existing.cancel()
+        }
 
         let workItem = DispatchWorkItem { [weak self] in
+            self?.persistState = .idle
             self?.persist()
         }
 
-        persistWorkItem = workItem
+        persistState = .scheduled(workItem)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.persistDebounceInterval, execute: workItem)
     }
 
@@ -328,7 +336,9 @@ final class SettingsStore: ObservableObject {
     }
 
     deinit {
-        persistWorkItem?.cancel()
+        if case .scheduled(let workItem) = persistState {
+            workItem.cancel()
+        }
         persist()
     }
 }

@@ -16,9 +16,14 @@ final class ClipboardSelectionFallbackService {
     /// so restoring the user's clipboard does not add a duplicate history entry.
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
+    private enum CopyState {
+        case idle
+        case copying(Task<String?, Never>)
+    }
+
     /// Serializes clipboard snapshot/copy/restore so concurrent callers never
     /// snapshot another caller's temporary copy as the user's original clipboard.
-    @MainActor private var activeCopyTask: Task<String?, Never>?
+    @MainActor private var copyState: CopyState = .idle
 
     @MainActor
     func readSelectedTextViaCopy(
@@ -26,7 +31,7 @@ final class ClipboardSelectionFallbackService {
         baseURL: URL? = nil,
         allowKeyEventFallback: Bool = true
     ) async -> String? {
-        while let existing = activeCopyTask {
+        while case .copying(let existing) = copyState {
             _ = await existing.value
             guard !Task.isCancelled else { return nil }
         }
@@ -39,10 +44,10 @@ final class ClipboardSelectionFallbackService {
                 allowKeyEventFallback: allowKeyEventFallback
             )
         }
-        activeCopyTask = task
+        copyState = .copying(task)
         defer {
-            if activeCopyTask == task {
-                activeCopyTask = nil
+            if case .copying(let current) = copyState, current == task {
+                copyState = .idle
             }
         }
         return await withTaskCancellationHandler {

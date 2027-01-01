@@ -178,10 +178,10 @@ struct GeneralSettingsView: View {
                     PendingButtonLabel(
                         title: L10n.t("检查更新"),
                         pendingTitle: L10n.t("检查中…"),
-                        isPending: checker.status == .checking
+                        isPending: checker.isChecking
                     )
                 }
-                .disabled(checker.status == .checking)
+                .disabled(checker.isChecking)
             } label: {
                 SettingsRowLabel(
                     L10n.f("当前版本 %@", checker.currentVersion?.description ?? L10n.t("开发版")),
@@ -189,7 +189,7 @@ struct GeneralSettingsView: View {
                 )
             }
 
-            if let update = checker.availableUpdate {
+            if case .updateAvailable(let update, _, let installState) = checker.state {
                 LabeledContent {
                     HStack(spacing: Spacing.x2) {
                         Button(checker.canInstallUpdate ? L10n.t("查看更新内容") : L10n.t("前往下载")) {
@@ -200,7 +200,7 @@ struct GeneralSettingsView: View {
                                 checker.installUpdate()
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(checker.isInstalling)
+                            .disabled(installState != .idle && !isFailed(installState))
                         }
                     }
                 } label: {
@@ -219,25 +219,30 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private func updateStatusText(_ checker: UpdateChecker) -> String? {
-        switch checker.installState {
-        case .downloading(let fraction):
-            return L10n.f("正在下载更新（%@）…", fraction.formatted(.percent.precision(.fractionLength(0))))
-        case .installing:
-            return L10n.t("正在安装更新…")
-        case .failed(let message):
-            return L10n.f("更新失败：%@", message)
-        case .idle:
-            break
-        }
+    private func isFailed(_ state: UpdateChecker.InstallState) -> Bool {
+        if case .failed = state { return true }
+        return false
+    }
 
-        switch checker.status {
-        case .idle, .checking, .updateAvailable:
+    private func updateStatusText(_ checker: UpdateChecker) -> String? {
+        switch checker.state {
+        case .idle, .checking:
             return nil
         case .upToDate:
             return L10n.t("已是最新版本")
         case .failed(let message):
             return L10n.f("检查失败：%@", message)
+        case .updateAvailable(_, _, let installState):
+            switch installState {
+            case .downloading(let fraction):
+                return L10n.f("正在下载更新（%@）…", fraction.formatted(.percent.precision(.fractionLength(0))))
+            case .installing:
+                return L10n.t("正在安装更新…")
+            case .failed(let message):
+                return L10n.f("更新失败：%@", message)
+            case .idle:
+                return nil
+            }
         }
     }
 }

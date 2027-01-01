@@ -5,11 +5,32 @@ import WhyTextCore
 
 @MainActor
 final class AppModel: ObservableObject {
+    enum SelectionDiagnosticsState: Equatable {
+        case idle
+        case pending(message: String, task: Task<Void, Never>)
+        case completed(report: String, textPreview: String, updatedAt: Date)
+
+        static func == (lhs: SelectionDiagnosticsState, rhs: SelectionDiagnosticsState) -> Bool {
+            switch (lhs, rhs) {
+            case (.idle, .idle):
+                true
+            case (.pending(let lm, _), .pending(let rm, _)):
+                lm == rm
+            case (.completed(let lr, let lp, let ld), .completed(let rr, let rp, let rd)):
+                lr == rr && lp == rp && ld == rd
+            default:
+                false
+            }
+        }
+    }
+
+    private enum ScreenCaptureState {
+        case idle
+        case capturing
+    }
+
     @Published var panelState = PanelState()
-    @Published var selectionDiagnosticsReport: String = ""
-    @Published var selectionDiagnosticsTextPreview: String = ""
-    @Published var selectionDiagnosticsUpdatedAt: Date?
-    @Published var selectionDiagnosticsPending: Bool = false
+    @Published private(set) var selectionDiagnostics: SelectionDiagnosticsState = .idle
     /// Pinned panels ignore clicks outside them; persists across panel openings.
     @Published var isPanelPinned: Bool = false
     /// The page the settings window shows; set before opening it to land on a page.
@@ -31,9 +52,8 @@ final class AppModel: ObservableObject {
     private let hotKeyManager: HotKeyManager
     private let ocrHotKeyManager = HotKeyManager(id: 2)
     private let screenTextRecognizer = ScreenTextRecognizer()
-    private var isCapturingScreenText = false
+    private var screenCaptureState: ScreenCaptureState = .idle
     private var openPanelTask: Task<Void, Never>?
-    private var diagnosticsTask: Task<Void, Never>?
     private let settingsWindowController: SettingsWindowController
     private let llmClient: LLMClient
     private let connectivityProbe: ProviderConnectivityProbe
@@ -294,9 +314,7 @@ final class AppModel: ObservableObject {
         presentPanel()
         panelState.lookupInput = .manual
         panelState.lookupSource = source
-        panelState.phase = .input
-        panelState.inputHint = hint
-        panelState.inputNeedsAccessibility = needsAccessibility
+        panelState.content = .input(hint: hint, needsAccessibility: needsAccessibility)
         prewarmActiveProviderConnection()
     }
 
@@ -304,16 +322,14 @@ final class AppModel: ObservableObject {
         let input = AccessibilitySelectionHelpers.sanitizeSelectedText(text)
         guard !input.isEmpty else { return }
         panelState.selectedText = input
-        panelState.inputHint = nil
-        panelState.phase = .result
         run()
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
     }
 
     /// Drag out a screen region, read its text on-device, and translate it.
     func startScreenTextCapture() {
-        guard !isCapturingScreenText else { return }
-        isCapturingScreenText = true
+        guard case .idle = screenCaptureState else { return }
+        screenCaptureState = .capturing
 
         // Keep our own windows out of the shot.
         openPanelTask?.cancel()
@@ -323,7 +339,7 @@ final class AppModel: ObservableObject {
 
         let source = Self.frontmostAppSource()
         Task { @MainActor in
-            defer { isCapturingScreenText = false }
+            defer { screenCaptureState = .idle }
             do {
                 let preferred = [settingsStore.primaryLanguage, settingsStore.secondaryLanguage]
                 guard let text = try await screenTextRecognizer.captureAndRecognize(preferred: preferred) else {
@@ -334,10 +350,13 @@ final class AppModel: ObservableObject {
                 panelState.lookupSource = source
                 run()
             } catch {
-                presentPanel(errorMessage: error.localizedDescription)
+                let action: PanelErrorAction
                 if case ScreenTextRecognizer.RecognitionError.permissionDenied = error {
-                    panelState.errorSystemSettingsURL = ScreenTextRecognizer.screenRecordingSettingsURL
+                    action = .openSystemSettings(ScreenTextRecognizer.screenRecordingSettingsURL)
+                } else {
+                    action = .none
                 }
+                presentPanel(errorMessage: error.localizedDescription, errorAction: action)
             }
         }
     }
@@ -352,6 +371,7 @@ final class AppModel: ObservableObject {
     private func presentPanel(
         selectedText: String = "",
         errorMessage: String? = nil,
+        errorAction: PanelErrorAction = .none,
         selectionRect: CGRect? = nil,
         emergingFrom bubbleFrame: NSRect? = nil
     ) {
@@ -361,11 +381,12 @@ final class AppModel: ObservableObject {
         translationSession.cancel(discardCallbacks: true)
 
         panelState = PanelState()
-        panelState.phase = .choose
         panelState.selectedText = selectedText
-        panelState.errorMessage = errorMessage
-        panelState.noticeMessage = nil
-        panelState.isLoading = false
+        if let errorMessage {
+            panelState.content = .error(PanelError(message: errorMessage, action: errorAction))
+        } else {
+            panelState.content = .loading(PanelLoadingState())
+        }
 
         let point = NSEvent.mouseLocation
         panelController.show(at: point, selectionRect: selectionRect, emergingFrom: bubbleFrame) {
@@ -420,8 +441,6 @@ final class AppModel: ObservableObject {
     func run(target: TranslationLanguage? = nil, bypassHistory: Bool = false, enableReasoning: Bool? = nil) {
         guard let preflight = preflightForTranslation() else {
             translationSession.cancel(discardCallbacks: true)
-            panelState.isLoading = false
-            panelState.activity = nil
             return
         }
 
@@ -442,22 +461,13 @@ final class AppModel: ObservableObject {
         let translateReasoning = enableReasoning ?? settingsStore.enableTranslationReasoning
 
         panelState.targetLanguage = targetLanguage
-        panelState.conversation = []
-        panelState.followUps = []
-        panelState.isFromHistory = false
         panelState.usedReasoning = translateReasoning
         panelState.lastInputText = preflight.selectedText
-        panelState.phase = .result
-        panelState.errorMessage = nil
         panelState.noticeMessage = nil
-        panelState.isLoading = true
-        panelState.activity = nil
-        panelState.requestStartedAt = Date()
-        panelState.chunkProgress = nil
         panelState.appliedGlossaryCount = matchedGlossary.count
         panelState.activeProviderName = preflight.provider.name.isEmpty ? nil : preflight.provider.name
         panelState.activeModelName = preflight.provider.model.isEmpty ? nil : preflight.provider.model
-        panelState.resultText = ""
+        panelState.content = .loading(PanelLoadingState(startedAt: Date()))
 
         let historyKey = HistoryCacheKey(
             targetLanguage: targetLanguage,
@@ -511,43 +521,85 @@ final class AppModel: ObservableObject {
                 self?.panelState.noticeMessage = notice
             },
             onActivity: { [weak self] activity in
-                self?.panelState.activity = activity
+                self?.panelState.updateLoading { $0.activity = activity }
             },
             onProgress: { [weak self] progress in
-                self?.panelState.chunkProgress = progress
+                guard let self else { return }
+                switch self.panelState.content {
+                case .loading(var loading):
+                    loading.chunkProgress = progress
+                    self.panelState.content = .loading(loading)
+                case .result(var result):
+                    if case .translating = result.streaming {
+                        result.streaming = .translating(chunkProgress: progress)
+                        self.panelState.content = .result(result)
+                    }
+                case .input, .error:
+                    break
+                }
             },
             onPartialResult: { [weak self] partial in
-                self?.panelState.activity = nil
-                self?.panelState.resultText = partial
-                self?.panelController.scheduleRefit(force: !didRefitThisRun)
+                guard let self else { return }
+                switch self.panelState.content {
+                case .loading(let loading):
+                    self.panelState.content = .result(PanelResultState(
+                        text: partial,
+                        origin: .live,
+                        streaming: .translating(chunkProgress: loading.chunkProgress)
+                    ))
+                case .result(var result):
+                    result.text = partial
+                    if case .translating(let progress) = result.streaming {
+                        result.streaming = .translating(chunkProgress: progress)
+                    } else {
+                        result.streaming = .translating(chunkProgress: nil)
+                    }
+                    self.panelState.content = .result(result)
+                case .input, .error:
+                    break
+                }
+                self.panelController.scheduleRefit(force: !didRefitThisRun)
                 didRefitThisRun = true
             },
             onFinished: { [weak self] result in
                 guard let self else { return }
-                self.panelState.isLoading = false
-                self.panelState.activity = nil
-                self.panelState.requestStartedAt = nil
-                self.panelState.chunkProgress = nil
                 switch result {
-                case .success(let conversation):
-                    self.panelState.conversation = conversation
-                    if !conversation.isEmpty {
-                        self.remember(lookup, resultText: self.panelState.resultText)
-                    }
-                    // Empty means cancelled; a partial answer isn't worth reusing.
-                    if self.settingsStore.saveHistory, !conversation.isEmpty {
+                case .success(.completed(let conversation)):
+                    let settledText = self.panelState.resultText
+                    self.panelState.content = .result(PanelResultState(
+                        text: settledText,
+                        origin: .live,
+                        streaming: .idle,
+                        conversation: conversation,
+                        followUps: []
+                    ))
+                    self.remember(lookup, resultText: settledText)
+                    if self.settingsStore.saveHistory {
                         self.historyStore.record(HistoryEntry(
                             date: Date(),
                             key: historyKey,
                             sourceText: preflight.selectedText,
-                            resultText: self.panelState.resultText,
+                            resultText: settledText,
                             conversation: conversation
                         ))
                     }
+                case .success(.cancelled):
+                    // Keep any already-streamed partial text visible, without caching it.
+                    let partialText = self.panelState.resultText
+                    self.panelState.content = .result(PanelResultState(
+                        text: partialText,
+                        origin: .live,
+                        streaming: .idle,
+                        conversation: [],
+                        followUps: []
+                    ))
                 case .failure(let error):
-                    self.panelState.errorMessage = TranslationErrorPresenter.userFacingMessage(for: error)
-                    self.panelState.errorNeedsSettings = TranslationErrorPresenter.needsSettings(for: error)
-                    if self.panelState.errorNeedsSettings {
+                    let needsSettings = TranslationErrorPresenter.needsSettings(for: error)
+                    self.panelState.content = .error(PanelError(
+                        message: TranslationErrorPresenter.userFacingMessage(for: error),
+                        action: needsSettings ? .openSettings : .none
+                    ))
+                    if needsSettings {
                         if case SelectionError.notTrusted = error {
                             self.settingsPane = .permissions
                         } else {
@@ -695,18 +747,15 @@ final class AppModel: ObservableObject {
     private func apply(_ entry: HistoryEntry) {
         panelState.lastInputText = entry.sourceText
         panelState.targetLanguage = entry.key.targetLanguage
-        panelState.phase = .result
-        panelState.errorMessage = nil
         panelState.noticeMessage = nil
-        panelState.isLoading = false
-        panelState.activity = nil
-        panelState.requestStartedAt = nil
-        panelState.chunkProgress = nil
-        panelState.resultText = entry.resultText
-        panelState.conversation = entry.conversation
-        panelState.followUps = []
-        panelState.isFromHistory = true
         panelState.usedReasoning = entry.key.reasoningEnabled == true
+        panelState.content = .result(PanelResultState(
+            text: entry.resultText,
+            origin: .history,
+            streaming: .idle,
+            conversation: entry.conversation,
+            followUps: []
+        ))
         // Measure after SwiftUI renders the result; measuring now sees the empty
         // layout and leaves the panel too short to show it.
         DispatchQueue.main.async { [weak self] in self?.refitPanel() }
@@ -714,6 +763,11 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func askFollowUp(_ rawQuestion: String) -> Bool {
+        askFollowUp(rawQuestion, replacingFailedTurnID: nil)
+    }
+
+    @discardableResult
+    private func askFollowUp(_ rawQuestion: String, replacingFailedTurnID: FollowUpTurn.ID?) -> Bool {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, panelState.canAskFollowUp else { return false }
 
@@ -722,12 +776,16 @@ final class AppModel: ObservableObject {
         guard !apiKey.isEmpty else { return false }
 
         let history = panelState.conversation
-        let turn = FollowUpTurn(question: question)
+        let turn = FollowUpTurn(question: question, status: .waiting(activity: nil))
         let turnID = turn.id
-        panelState.followUps.append(turn)
-        panelState.isLoading = true
-        panelState.activity = nil
-        panelState.requestStartedAt = Date()
+        let startedAt = Date()
+        panelState.updateResult { result in
+            if let replacingFailedTurnID {
+                result.followUps.removeAll { $0.id == replacingFailedTurnID }
+            }
+            result.followUps.append(turn)
+            result.streaming = .answeringFollowUp(turnID: turnID, startedAt: startedAt, activity: nil)
+        }
         refitPanel()
 
         translationSession.runFollowUp(
@@ -738,35 +796,51 @@ final class AppModel: ObservableObject {
             enableStreaming: settingsStore.enableStreaming,
             enableReasoning: panelState.usedReasoning || settingsStore.enableTranslationReasoning,
             onActivity: { [weak self] activity in
-                self?.panelState.activity = activity
+                self?.panelState.updateResult { result in
+                    if case .answeringFollowUp(let activeID, let activeStartedAt, _) = result.streaming,
+                       activeID == turnID {
+                        result.streaming = .answeringFollowUp(turnID: activeID, startedAt: activeStartedAt, activity: activity)
+                    }
+                    if let index = result.followUps.firstIndex(where: { $0.id == turnID }),
+                       case .waiting = result.followUps[index].status {
+                        result.followUps[index].status = .waiting(activity: activity)
+                    }
+                }
             },
             onPartialResult: { [weak self] partial in
                 guard let self else { return }
-                self.panelState.activity = nil
-                self.updateFollowUp(id: turnID) { $0.answer = partial }
+                self.panelState.updateResult { result in
+                    if case .answeringFollowUp(let activeID, let activeStartedAt, _) = result.streaming,
+                       activeID == turnID {
+                        result.streaming = .answeringFollowUp(turnID: activeID, startedAt: activeStartedAt, activity: nil)
+                    }
+                    if let index = result.followUps.firstIndex(where: { $0.id == turnID }) {
+                        result.followUps[index].status = .streaming(answer: partial)
+                    }
+                }
                 self.panelController.scheduleRefit()
             },
-            onFinished: { [weak self] result in
+            onFinished: { [weak self] outcome in
                 guard let self else { return }
-                self.panelState.isLoading = false
-                self.panelState.activity = nil
-                self.panelState.requestStartedAt = nil
-                switch result {
-                case .success(let answer):
-                    // A cancelled question leaves no answer and stays out of the context;
-                    // drop an empty turn so it doesn't stay stuck on a loading spinner.
-                    guard !answer.isEmpty else {
-                        self.panelState.followUps.removeAll { $0.id == turnID && $0.answer.isEmpty }
-                        self.panelController.scheduleRefit(force: true)
-                        return
+                self.panelState.updateResult { result in
+                    result.streaming = .idle
+                    switch outcome {
+                    case .success(.completed(let answer)):
+                        guard let index = result.followUps.firstIndex(where: { $0.id == turnID }) else { return }
+                        result.followUps[index].status = .completed(answer: answer)
+                        result.conversation = history + [
+                            ConversationMessage(role: .user, content: question),
+                            ConversationMessage(role: .assistant, content: answer),
+                        ]
+                    case .success(.cancelled):
+                        // A cancelled question stays out of the context; drop it cleanly.
+                        result.followUps.removeAll { $0.id == turnID }
+                    case .failure(let error):
+                        guard let index = result.followUps.firstIndex(where: { $0.id == turnID }) else { return }
+                        result.followUps[index].status = .failed(
+                            message: TranslationErrorPresenter.userFacingMessage(for: error)
+                        )
                     }
-                    self.updateFollowUp(id: turnID) { $0.answer = answer }
-                    self.panelState.conversation = history + [
-                        ConversationMessage(role: .user, content: question),
-                        ConversationMessage(role: .assistant, content: answer),
-                    ]
-                case .failure(let error):
-                    self.updateFollowUp(id: turnID) { $0.errorMessage = TranslationErrorPresenter.userFacingMessage(for: error) }
                 }
                 self.panelController.scheduleRefit(force: true)
             }
@@ -774,16 +848,10 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    private func updateFollowUp(id: FollowUpTurn.ID, _ body: (inout FollowUpTurn) -> Void) {
-        guard let index = panelState.followUps.firstIndex(where: { $0.id == id }) else { return }
-        body(&panelState.followUps[index])
-    }
-
     func retryFollowUp(id: FollowUpTurn.ID) {
-        guard let index = panelState.followUps.firstIndex(where: { $0.id == id }) else { return }
-        let removed = panelState.followUps[index]
-        guard askFollowUp(removed.question) else { return }
-        panelState.followUps.removeAll { $0.id == id }
+        guard let turn = panelState.followUps.first(where: { $0.id == id }),
+              case .failed = turn.status else { return }
+        askFollowUp(turn.question, replacingFailedTurnID: id)
     }
 
     func cancelCurrentRequest() {
@@ -796,27 +864,32 @@ final class AppModel: ObservableObject {
 
     private func preflightForTranslation() -> TranslationPreflight? {
         guard let provider = settingsStore.selectedProvider else {
-            panelState.errorMessage = L10n.t("请先在设置中添加服务商。")
-            panelState.errorNeedsSettings = true
+            panelState.content = .error(PanelError(
+                message: L10n.t("请先在设置中添加服务商。"),
+                action: .openSettings
+            ))
             settingsPane = .providers
             return nil
         }
 
         let apiKey = settingsStore.apiKey(for: provider.id).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else {
-            panelState.errorMessage = L10n.t("请先在设置中填写 API Key。")
-            panelState.errorNeedsSettings = true
+            panelState.content = .error(PanelError(
+                message: L10n.t("请先在设置中填写 API Key。"),
+                action: .openSettings
+            ))
             settingsPane = .providers
             return nil
         }
 
         let selectedText = AccessibilitySelectionHelpers.sanitizeSelectedText(panelState.selectedText)
         guard !selectedText.isEmpty else {
-            panelState.errorMessage = L10n.t("未读取到选中文本。请先选中一段文字，并确认已授权辅助功能。")
+            panelState.content = .error(PanelError(
+                message: L10n.t("未读取到选中文本。请先选中一段文字，并确认已授权辅助功能。")
+            ))
             return nil
         }
 
-        panelState.errorMessage = nil
         return TranslationPreflight(provider: provider, apiKey: apiKey, selectedText: selectedText)
     }
 
@@ -825,26 +898,28 @@ final class AppModel: ObservableObject {
     }
 
     func runSelectionDiagnostics() {
-        diagnosticsTask?.cancel()
-        diagnosticsTask = nil
+        if case .pending(_, let task) = selectionDiagnostics {
+            task.cancel()
+        }
         let diagnostics = selectionService.collectDiagnostics()
-        selectionDiagnosticsReport = diagnostics.report
-        selectionDiagnosticsTextPreview = diagnostics.selectedText ?? ""
-        selectionDiagnosticsUpdatedAt = Date()
-        selectionDiagnosticsPending = false
+        selectionDiagnostics = .completed(
+            report: diagnostics.report,
+            textPreview: diagnostics.selectedText ?? "",
+            updatedAt: Date()
+        )
     }
 
     func runSelectionDiagnosticsWithDelay(seconds: Double = 2.0) {
-        diagnosticsTask?.cancel()
-        selectionDiagnosticsPending = true
-        selectionDiagnosticsReport = L10n.f("%@ 秒后读取。请切回那个应用，选中文字…", seconds.formatted(.number.precision(.fractionLength(0...1))))
-        selectionDiagnosticsTextPreview = ""
-
-        diagnosticsTask = Task { @MainActor [weak self] in
+        if case .pending(_, let task) = selectionDiagnostics {
+            task.cancel()
+        }
+        let message = L10n.f("%@ 秒后读取。请切回那个应用，选中文字…", seconds.formatted(.number.precision(.fractionLength(0...1))))
+        let task = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.runSelectionDiagnostics()
         }
+        selectionDiagnostics = .pending(message: message, task: task)
     }
 
     func openAccessibilitySettings() {

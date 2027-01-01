@@ -184,12 +184,17 @@ final class UpdateInstaller: Sendable {
 }
 
 private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private enum State {
+        case idle
+        case awaiting(CheckedContinuation<Void, Error>)
+        case failedBeforeCompletion(CheckedContinuation<Void, Error>, Error)
+        case finished
+    }
+
     let destination: URL
     let onProgress: @Sendable (Double) -> Void
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<Void, Error>?
-    private var isCancelled = false
-    private var failure: Error?
+    private var state: State = .idle
 
     init(destination: URL, onProgress: @escaping @Sendable (Double) -> Void) {
         self.destination = destination
@@ -200,21 +205,34 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
     /// the caller should start the download task.
     func start(continuation: CheckedContinuation<Void, Error>) -> Bool {
         lock.lock()
-        if isCancelled {
+        switch state {
+        case .idle:
+            state = .awaiting(continuation)
+            lock.unlock()
+            return true
+        case .finished:
             lock.unlock()
             continuation.resume(throwing: CancellationError())
             return false
+        case .awaiting, .failedBeforeCompletion:
+            lock.unlock()
+            return false
         }
-        self.continuation = continuation
-        lock.unlock()
-        return true
     }
 
     func cancel() {
         lock.lock()
-        isCancelled = true
-        let pending = continuation
-        continuation = nil
+        let pending: CheckedContinuation<Void, Error>?
+        switch state {
+        case .idle:
+            state = .finished
+            pending = nil
+        case .awaiting(let continuation), .failedBeforeCompletion(let continuation, _):
+            state = .finished
+            pending = continuation
+        case .finished:
+            pending = nil
+        }
         lock.unlock()
         pending?.resume(throwing: CancellationError())
     }
@@ -234,31 +252,38 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
         // The temporary file is deleted when this returns, so move it now.
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode
         guard status == 200 else {
-            lock.lock()
-            failure = UpdateInstaller.InstallError.downloadFailed(status)
-            lock.unlock()
+            recordFailure(UpdateInstaller.InstallError.downloadFailed(status))
             return
         }
         do {
             try FileManager.default.moveItem(at: location, to: destination)
         } catch {
-            lock.lock()
-            failure = error
-            lock.unlock()
+            recordFailure(error)
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         lock.lock()
-        let pending = continuation
-        continuation = nil
-        let moveFailure = failure
-        let cancelled = isCancelled
+        let pending: CheckedContinuation<Void, Error>?
+        let moveFailure: Error?
+        switch state {
+        case .awaiting(let continuation):
+            state = .finished
+            pending = continuation
+            moveFailure = nil
+        case .failedBeforeCompletion(let continuation, let recorded):
+            state = .finished
+            pending = continuation
+            moveFailure = recorded
+        case .idle, .finished:
+            pending = nil
+            moveFailure = nil
+        }
         lock.unlock()
 
         guard let pending else { return }
 
-        if cancelled || (error as? URLError)?.code == .cancelled {
+        if (error as? URLError)?.code == .cancelled {
             pending.resume(throwing: CancellationError())
             return
         }
@@ -269,5 +294,13 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
         } else {
             pending.resume()
         }
+    }
+
+    private func recordFailure(_ error: Error) {
+        lock.lock()
+        if case .awaiting(let continuation) = state {
+            state = .failedBeforeCompletion(continuation, error)
+        }
+        lock.unlock()
     }
 }

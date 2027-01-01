@@ -66,12 +66,12 @@ public enum StateMachineSelfTests {
             apiMode: .chatCompletions
         )
 
-        // 1. cancel(discardCallbacks: false) delivers .success([]) (clean stop, no error).
+        // 1. cancel(discardCallbacks: false) delivers .success(.cancelled) (clean stop, no error).
         let stopSession = TranslationSession(promptRunner: PromptRunner(llmClient: LLMClient(session: makeMockSession { _ in
             throw URLError(.cancelled)
         })))
 
-        let stopResult: Result<[ConversationMessage], Error> = await withCheckedContinuation { continuation in
+        let stopResult: Result<TranslationOutcome<[ConversationMessage]>, Error> = await withCheckedContinuation { continuation in
             stopSession.run(
                 template: "{{text}}",
                 selectedText: "hello",
@@ -92,8 +92,10 @@ public enum StateMachineSelfTests {
             stopSession.cancel(discardCallbacks: false)
         }
         switch stopResult {
-        case .success(let messages):
-            expect(messages.isEmpty, "cancelled run should finish with empty transcript")
+        case .success(.cancelled):
+            break
+        case .success(.completed(let messages)):
+            fail("cancelled run should emit .cancelled, not .completed(\(messages.count) messages)")
         case .failure(let error):
             fail("cancelled run should not surface failure: \(error)")
         }
@@ -721,37 +723,41 @@ public enum StateMachineSelfTests {
     private static func testPanelTitlebarActionAvailability() {
         // Manual input mode: no result actions.
         var input = PanelState()
-        input.phase = .input
+        input.content = .input(hint: nil, needsAccessibility: false)
         expect(!input.showsResultTitlebarActions, "input mode hides result titlebar actions")
         expect(!input.canCopyResult, "input mode cannot copy")
         expect(!input.canRetranslateWithReasoning, "input mode cannot retranslate with reasoning")
 
         // Loading / streaming: titlebar actions stay visible but disabled so layout doesn't shift.
         var loading = PanelState()
-        loading.phase = .result
         loading.lastInputText = "serendipity"
-        loading.isLoading = true
+        loading.content = .loading(PanelLoadingState(startedAt: Date()))
         expect(loading.showsResultTitlebarActions, "loading keeps result titlebar actions visible")
         expect(!loading.canCopyResult, "loading disables copy")
         expect(!loading.canRetranslateWithReasoning, "loading disables reasoning re-translate")
 
         var streaming = loading
-        streaming.resultText = "意外"
+        streaming.content = .result(PanelResultState(
+            text: "意外",
+            streaming: .translating(chunkProgress: nil)
+        ))
         expect(streaming.showsResultTitlebarActions, "streaming keeps result titlebar actions visible")
         expect(!streaming.canCopyResult, "streaming disables copy until complete")
         expect(!streaming.canRetranslateWithReasoning, "streaming disables reasoning re-translate until complete")
 
         // Completed result: both copy and reasoning re-translate are enabled.
         var finished = streaming
-        finished.isLoading = false
-        finished.resultText = "意外之喜"
+        finished.content = .result(PanelResultState(
+            text: "意外之喜",
+            streaming: .idle
+        ))
         expect(finished.showsResultTitlebarActions, "finished result shows titlebar actions")
         expect(finished.canCopyResult, "finished result enables copy")
         expect(finished.canRetranslateWithReasoning, "finished result enables reasoning re-translate")
 
         // Error state: hides result actions so titlebar stays quiet next to Pin.
         var failed = finished
-        failed.errorMessage = "请求失败"
+        failed.content = .error(PanelError(message: "请求失败", action: .none))
         expect(!failed.showsResultTitlebarActions, "error hides result titlebar actions")
         expect(!failed.canCopyResult, "error disables copy")
         expect(!failed.canRetranslateWithReasoning, "error disables reasoning re-translate")
@@ -1396,11 +1402,10 @@ public enum StateMachineSelfTests {
 
         // Simulate exact presentPanel -> run() -> token-by-token streaming -> finish sequence.
         model.panelState = PanelState()
-        model.panelState.phase = .choose
         model.panelState.selectedText = "Streaming layout verification."
         model.panelState.lastInputText = model.panelState.selectedText
         model.panelState.targetLanguage = .simplifiedChinese
-        model.panelState.isLoading = false
+        model.panelState.content = .loading(PanelLoadingState())
 
         controller.show(
             at: NSPoint(x: 120, y: 280),
@@ -1409,8 +1414,7 @@ public enum StateMachineSelfTests {
             content: { FloatingPanelView().environmentObject(model) }
         )
         // Immediately transition to loading, matching AppModel.presentPanel + run().
-        model.panelState.phase = .result
-        model.panelState.isLoading = true
+        model.panelState.content = .loading(PanelLoadingState(startedAt: Date()))
         await settle(0.25)
 
         // 1. Token-by-token streaming up to 5 paragraphs (~450pt tall).
@@ -1424,7 +1428,10 @@ public enum StateMachineSelfTests {
             streamed.append(ch)
             step += 1
             if step == 1 || step % 20 == 0 || step == fullText.count {
-                model.panelState.resultText = streamed
+                model.panelState.content = .result(PanelResultState(
+                    text: streamed,
+                    streaming: .translating(chunkProgress: nil)
+                ))
                 controller.scheduleRefit(force: step == 1)
                 await settle(0.04)
                 if step == 1 {
@@ -1442,7 +1449,10 @@ public enum StateMachineSelfTests {
                "panel must keep growing past cramped below-selection room (short=\(shortHeight), medium=\(mediumStreamingHeight))")
 
         // 2. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit with zero scroll.
-        model.panelState.isLoading = false
+        model.panelState.content = .result(PanelResultState(
+            text: fullText,
+            streaming: .idle
+        ))
         controller.scheduleRefit(force: true)
         await settle(0.25)
         let mediumFinalHeight = controller.currentFrame?.height ?? 0
@@ -1462,7 +1472,10 @@ public enum StateMachineSelfTests {
         let hugeText = (1...30).map { idx in
             "第 \(idx) 段超长译文：当内容明显超出当前屏幕在生长方向上的可用高度时，结果浮窗应当停在最大高度上限并启用内部滚动，不裁切底部追问栏。"
         }.joined(separator: "\n\n")
-        model.panelState.resultText = hugeText
+        model.panelState.content = .result(PanelResultState(
+            text: hugeText,
+            streaming: .idle
+        ))
         await settle(0.25)
         let clampedHeight = controller.currentFrame?.height ?? 0
         expect(abs(clampedHeight - maxHeight) <= 2,

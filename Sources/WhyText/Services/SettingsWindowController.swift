@@ -4,11 +4,20 @@ import WhyTextCore
 
 @MainActor
 final class SettingsWindowController {
-    private var window: NSWindow?
-    private nonisolated(unsafe) var closeObserver: NSObjectProtocol?
+    private enum WindowState {
+        case closed
+        case open(window: NSWindow, closeObserver: NSObjectProtocol)
+
+        var window: NSWindow? {
+            if case .open(let window, _) = self { return window }
+            return nil
+        }
+    }
+
+    private nonisolated(unsafe) var windowState: WindowState = .closed
 
     deinit {
-        if let closeObserver {
+        if case .open(_, let closeObserver) = windowState {
             NotificationCenter.default.removeObserver(closeObserver)
         }
     }
@@ -17,16 +26,16 @@ final class SettingsWindowController {
 
     /// Re-applies the window title after the interface language changes.
     func refreshTitle() {
-        window?.title = Self.title
+        windowState.window?.title = Self.title
     }
 
     func show<V: View>(@ViewBuilder content: () -> V) {
         let rootView = AnyView(content())
 
-        if let window {
-            (window.contentView as? NSHostingView<AnyView>)?.rootView = rootView
+        if let existing = windowState.window {
+            (existing.contentView as? NSHostingView<AnyView>)?.rootView = rootView
             Self.showInDock(true)
-            window.makeKeyAndOrderFront(nil)
+            existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
@@ -48,28 +57,22 @@ final class SettingsWindowController {
         window.contentView = hosting
         window.setFrameAutosaveName("WhyText.SettingsWindow.v2")
 
-        if let closeObserver {
-            NotificationCenter.default.removeObserver(closeObserver)
-            self.closeObserver = nil
-        }
-
-        closeObserver = NotificationCenter.default.addObserver(
+        let closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
         ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
-                guard let self, self.window === window else { return }
-                if let observer = self.closeObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                    self.closeObserver = nil
-                }
-                self.window = nil
+                guard let self,
+                      case .open(let current, let observer) = self.windowState,
+                      current === window else { return }
+                NotificationCenter.default.removeObserver(observer)
+                self.windowState = .closed
                 Self.showInDock(false)
             }
         }
 
-        self.window = window
+        windowState = .open(window: window, closeObserver: closeObserver)
 
         Self.showInDock(true)
         window.makeKeyAndOrderFront(nil)

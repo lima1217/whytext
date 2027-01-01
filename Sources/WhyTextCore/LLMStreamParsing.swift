@@ -98,31 +98,38 @@ public struct SSEEvent: Equatable {
 
 /// Incremental byte-level parser for `text/event-stream` bodies.
 public struct SSEEventParser {
+    private enum LineEndingState {
+        case start
+        case normal
+        case afterCR
+    }
+
     public init() {}
 
     private var lineBuffer: [UInt8] = []
     private var dataLines: [String] = []
     private var eventType: String?
     private var lastEventID: String?
-    private var isFirstLine = true
-    private var lastByteWasCR = false
+    private var lineState: LineEndingState = .start
 
     public mutating func append(byte: UInt8) -> [SSEEvent] {
         if byte == 0x0D {
             let events = processLine()
-            lastByteWasCR = true
+            lineState = .afterCR
             return events
         }
 
         if byte == 0x0A {
-            if lastByteWasCR {
-                lastByteWasCR = false
+            if lineState == .afterCR {
+                lineState = .normal
                 return []
             }
             return processLine()
         }
 
-        lastByteWasCR = false
+        if lineState == .afterCR {
+            lineState = .normal
+        }
         lineBuffer.append(byte)
         return []
     }
@@ -145,8 +152,8 @@ public struct SSEEventParser {
         var line = String(decoding: lineBuffer, as: UTF8.self)
         lineBuffer.removeAll(keepingCapacity: true)
 
-        if isFirstLine {
-            isFirstLine = false
+        if lineState == .start {
+            lineState = .normal
             if line.hasPrefix("\u{FEFF}") {
                 line.removeFirst()
             }

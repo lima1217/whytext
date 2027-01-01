@@ -4,20 +4,61 @@ import WhyTextCore
 
 @MainActor
 final class SelectionAutoPopupCoordinator {
+    private struct Monitors {
+        var mouseDown: Any?
+        var mouseDragged: Any?
+        var mouseUp: Any?
+
+        func removeAll() {
+            if let mouseDown { NSEvent.removeMonitor(mouseDown) }
+            if let mouseDragged { NSEvent.removeMonitor(mouseDragged) }
+            if let mouseUp { NSEvent.removeMonitor(mouseUp) }
+        }
+    }
+
+    private struct LastShown {
+        var text: String
+        var shownAt: Date
+    }
+
+    private enum MonitorState {
+        case disabled
+        case enabled(task: Task<Void, Never>?)
+
+        var isEnabled: Bool {
+            if case .enabled = self { return true }
+            return false
+        }
+
+        var task: Task<Void, Never>? {
+            if case .enabled(let task) = self { return task }
+            return nil
+        }
+    }
+
+    private enum SuppressionState {
+        case active
+        case suppressed(until: Date)
+
+        func isSuppressed(at date: Date) -> Bool {
+            if case .suppressed(let until) = self {
+                return date < until
+            }
+            return false
+        }
+    }
+
     private let selectionReader: SelectionReader
     private let selectionBubbleController: SelectionBubbleController
 
-    private nonisolated(unsafe) var selectionMonitor: Any?
-    private nonisolated(unsafe) var mouseDownMonitor: Any?
-    private nonisolated(unsafe) var mouseDraggedMonitor: Any?
+    /// Kept outside `MonitorState` so `deinit` can detach global monitors nonisolatedly.
+    private nonisolated(unsafe) var activeMonitors: Monitors?
     /// Off-main global monitors must not touch MainActor state; this box is the seam.
     private let gestureTracker = GestureTracker()
-    private var lastAutoPopupText: String = ""
-    private var lastAutoPopupAt = Date.distantPast
+    private var monitorState: MonitorState = .disabled
+    private var suppressionState: SuppressionState = .active
+    private var lastShown: LastShown?
     private var pendingSelection = SelectionReader.Result(text: "", anchorRect: nil)
-    private var suppressAutoPopupUntil = Date.distantPast
-    private var autoPopupTask: Task<Void, Never>?
-    private var isEnabled = false
 
     private static let autoPopupDragThreshold: CGFloat = 4
     private static let autoPopupAnchorTolerance: CGFloat = 80
@@ -36,16 +77,8 @@ final class SelectionAutoPopupCoordinator {
     }
 
     deinit {
-        if let selectionMonitor {
-            NSEvent.removeMonitor(selectionMonitor)
-        }
-        if let mouseDownMonitor {
-            NSEvent.removeMonitor(mouseDownMonitor)
-        }
-        if let mouseDraggedMonitor {
-            NSEvent.removeMonitor(mouseDraggedMonitor)
-        }
-        autoPopupTask?.cancel()
+        activeMonitors?.removeAll()
+        monitorState.task?.cancel()
     }
 
     var pendingResult: SelectionReader.Result {
@@ -67,45 +100,35 @@ final class SelectionAutoPopupCoordinator {
     }
 
     func setEnabled(_ enabled: Bool) {
-        if let selectionMonitor {
-            NSEvent.removeMonitor(selectionMonitor)
-            self.selectionMonitor = nil
-        }
-        if let mouseDownMonitor {
-            NSEvent.removeMonitor(mouseDownMonitor)
-            self.mouseDownMonitor = nil
-        }
-        if let mouseDraggedMonitor {
-            NSEvent.removeMonitor(mouseDraggedMonitor)
-            self.mouseDraggedMonitor = nil
-        }
-
-        autoPopupTask?.cancel()
-        autoPopupTask = nil
+        activeMonitors?.removeAll()
+        activeMonitors = nil
+        monitorState.task?.cancel()
         gestureTracker.clear()
-        isEnabled = enabled
 
         BubbleDebugLog.log("setEnabled(\(enabled))")
 
         guard enabled else {
+            monitorState = .disabled
             clearPendingSelection()
             selectionBubbleController.hide()
             return
         }
 
+        monitorState = .enabled(task: nil)
+
         // Record gesture state synchronously in the monitor callbacks (may be
         // off-main). Only hop to MainActor once we have a complete mouseUp.
-        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [gestureTracker] _ in
+        let mouseDown = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [gestureTracker] _ in
             let location = NSEvent.mouseLocation
             gestureTracker.mouseDown(at: location)
             BubbleDebugLog.log("mouseDown at \(location) main=\(Thread.isMainThread)")
         }
 
-        mouseDraggedMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [gestureTracker] _ in
+        let mouseDragged = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [gestureTracker] _ in
             gestureTracker.mouseDragged()
         }
 
-        selectionMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self, gestureTracker] event in
+        let mouseUp = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self, gestureTracker] event in
             let clickCount = event.clickCount
             let upLocation = NSEvent.mouseLocation
             guard let gesture = gestureTracker.consumeMouseUp(
@@ -121,29 +144,33 @@ final class SelectionAutoPopupCoordinator {
             )
 
             DispatchQueue.main.async {
-                guard let self, self.isEnabled else { return }
-                self.autoPopupTask?.cancel()
-                self.autoPopupTask = Task { @MainActor in
+                guard let self, self.monitorState.isEnabled else { return }
+                self.monitorState.task?.cancel()
+                let task = Task { @MainActor in
                     await self.autoPopupOnSelectionIfNeeded(
                         mouseUpClickCount: clickCount,
                         mouseUpLocation: upLocation,
                         didDragSelect: gesture.didDragSelect
                     )
                 }
+                self.monitorState = .enabled(task: task)
             }
         }
 
+        activeMonitors = Monitors(mouseDown: mouseDown, mouseDragged: mouseDragged, mouseUp: mouseUp)
         BubbleDebugLog.log(
-            "monitors installed down=\(mouseDownMonitor != nil) drag=\(mouseDraggedMonitor != nil) up=\(selectionMonitor != nil)"
+            "monitors installed down=\(mouseDown != nil) drag=\(mouseDragged != nil) up=\(mouseUp != nil)"
         )
     }
 
     func handlePanelDidClose() {
-        autoPopupTask?.cancel()
-        autoPopupTask = nil
+        if case .enabled(let task) = monitorState {
+            task?.cancel()
+            monitorState = .enabled(task: nil)
+        }
         clearPendingSelection()
         selectionBubbleController.hide()
-        suppressAutoPopupUntil = Date().addingTimeInterval(0.9)
+        suppressionState = .suppressed(until: Date().addingTimeInterval(0.9))
     }
 
     func hideBubble() {
@@ -166,8 +193,8 @@ final class SelectionAutoPopupCoordinator {
         }
 
         let now = Date()
-        if now < suppressAutoPopupUntil {
-            BubbleDebugLog.log("gate: suppressed until \(suppressAutoPopupUntil)")
+        if suppressionState.isSuppressed(at: now) {
+            BubbleDebugLog.log("gate: suppressed")
             return
         }
 
@@ -185,12 +212,12 @@ final class SelectionAutoPopupCoordinator {
             near: mouseUpLocation,
             allowMissingAnchor: allowMissingAnchor
         )
-        guard isEnabled, !Task.isCancelled else {
+        guard monitorState.isEnabled, !Task.isCancelled else {
             BubbleDebugLog.log("gate: task cancelled or disabled after read")
             return
         }
         let completedAt = Date()
-        if isPanelVisible() || completedAt < suppressAutoPopupUntil {
+        if isPanelVisible() || suppressionState.isSuppressed(at: completedAt) {
             BubbleDebugLog.log("gate: panel visible or suppressed after read")
             return
         }
@@ -202,14 +229,12 @@ final class SelectionAutoPopupCoordinator {
             return
         }
 
-        if trimmed == lastAutoPopupText, completedAt.timeIntervalSince(lastAutoPopupAt) < 0.6 {
+        if let lastShown, lastShown.text == trimmed, completedAt.timeIntervalSince(lastShown.shownAt) < 0.6 {
             BubbleDebugLog.log("gate: dedupe same text within 0.6s")
             return
         }
 
-        lastAutoPopupText = trimmed
-        lastAutoPopupAt = completedAt
-
+        lastShown = LastShown(text: trimmed, shownAt: completedAt)
         pendingSelection = selection
 
         let point = NSEvent.mouseLocation
@@ -311,9 +336,13 @@ final class SelectionAutoPopupCoordinator {
 
 /// Thread-safe mouse gesture state for global event monitors.
 private final class GestureTracker: @unchecked Sendable {
+    private enum State {
+        case idle
+        case pointerDown(location: NSPoint, sawDragEvent: Bool)
+    }
+
     private let lock = NSLock()
-    private var mouseDownLocation: NSPoint?
-    private var sawDragEvent = false
+    private var state: State = .idle
 
     struct Outcome {
         var distance: CGFloat
@@ -323,15 +352,14 @@ private final class GestureTracker: @unchecked Sendable {
 
     func mouseDown(at point: NSPoint) {
         lock.lock()
-        mouseDownLocation = point
-        sawDragEvent = false
+        state = .pointerDown(location: point, sawDragEvent: false)
         lock.unlock()
     }
 
     func mouseDragged() {
         lock.lock()
-        if mouseDownLocation != nil {
-            sawDragEvent = true
+        if case .pointerDown(let location, _) = state {
+            state = .pointerDown(location: location, sawDragEvent: true)
         }
         lock.unlock()
     }
@@ -340,13 +368,11 @@ private final class GestureTracker: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        guard let down = mouseDownLocation else { return nil }
+        guard case .pointerDown(let down, let dragged) = state else { return nil }
+        state = .idle
         let dx = point.x - down.x
         let dy = point.y - down.y
         let distance = sqrt(dx * dx + dy * dy)
-        let dragged = sawDragEvent
-        mouseDownLocation = nil
-        sawDragEvent = false
         // Require real pointer travel. A lone leftMouseDragged with ~0 distance
         // (trackpad noise / click jitter) must not count as text selection —
         // that falsely triggers clipboard fallback and a system beep.
@@ -359,8 +385,7 @@ private final class GestureTracker: @unchecked Sendable {
 
     func clear() {
         lock.lock()
-        mouseDownLocation = nil
-        sawDragEvent = false
+        state = .idle
         lock.unlock()
     }
 }

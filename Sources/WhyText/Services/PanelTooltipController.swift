@@ -12,14 +12,32 @@ final class PanelTooltipController {
 
     static let maxTooltipWidth: CGFloat = 320
 
+    private struct TooltipTarget {
+        var token: UUID
+        var text: String
+        var anchorRect: NSRect
+        var appearance: NSAppearance?
+    }
+
+    private enum State {
+        case cold
+        case warmCooldown(until: Date)
+        case pendingShow(target: TooltipTarget, task: Task<Void, Never>)
+        case visible(target: TooltipTarget)
+
+        var activeTarget: TooltipTarget? {
+            switch self {
+            case .cold, .warmCooldown:
+                nil
+            case .pendingShow(let target, _), .visible(let target):
+                target
+            }
+        }
+    }
+
     private var panel: NSPanel?
     private var hostingView: NSHostingView<PanelTooltipContent>?
-    private var activeToken: UUID?
-    private var pendingTask: Task<Void, Never>?
-    private var lastVisibleAt: Date?
-    private var currentText = ""
-    private var currentAnchor: NSRect = .zero
-    private var currentAppearance: NSAppearance?
+    private var state: State = .cold
 
     /// Brief cold-enter delay so sweeping across the titlebar to drag or close
     /// doesn't flash tooltips, while gliding between sibling buttons is instant.
@@ -30,9 +48,12 @@ final class PanelTooltipController {
         self.showDelayNanoseconds = showDelayNanoseconds
     }
 
-    var hasActiveHover: Bool { activeToken != nil }
-    var activeTooltipText: String { activeToken != nil ? currentText : "" }
-    var isTooltipVisible: Bool { panel?.isVisible == true }
+    var hasActiveHover: Bool { state.activeTarget != nil }
+    var activeTooltipText: String { state.activeTarget?.text ?? "" }
+    var isTooltipVisible: Bool {
+        if case .visible = state { return panel?.isVisible == true }
+        return false
+    }
 
     static func measuredSize(
         for text: String,
@@ -57,27 +78,41 @@ final class PanelTooltipController {
             return
         }
 
-        pendingTask?.cancel()
-        pendingTask = nil
+        let isWarm: Bool
+        switch state {
+        case .visible:
+            isWarm = true
+        case .warmCooldown(let until):
+            isWarm = Date() <= until
+        case .pendingShow(_, let task):
+            task.cancel()
+            isWarm = false
+        case .cold:
+            isWarm = false
+        }
 
-        let wasWarm = (panel?.isVisible == true)
-            || (lastVisibleAt.map { Date().timeIntervalSince($0) <= warmHandoffWindow } ?? false)
+        let target = TooltipTarget(
+            token: token,
+            text: trimmed,
+            anchorRect: anchorRect,
+            appearance: appearance
+        )
 
-        activeToken = token
-        currentText = trimmed
-        currentAnchor = anchorRect
-        currentAppearance = appearance
-
-        if wasWarm {
-            presentCurrent(animated: false)
+        if isWarm {
+            state = .visible(target: target)
+            present(target, animated: false)
             return
         }
 
-        pendingTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: self?.showDelayNanoseconds ?? 320_000_000)
-            guard let self, !Task.isCancelled, self.activeToken == token else { return }
-            self.presentCurrent(animated: true)
+        let delay = showDelayNanoseconds
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard let self, !Task.isCancelled else { return }
+            guard case .pendingShow(let pending, _) = self.state, pending.token == token else { return }
+            self.state = .visible(target: pending)
+            self.present(pending, animated: true)
         }
+        state = .pendingShow(target: target, task: task)
     }
 
     func update(
@@ -86,43 +121,53 @@ final class PanelTooltipController {
         anchorRect: NSRect,
         appearance: NSAppearance?
     ) {
-        guard activeToken == token else { return }
+        guard state.activeTarget?.token == token else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             hoverExited(token: token)
             return
         }
 
-        currentText = trimmed
-        currentAnchor = anchorRect
-        currentAppearance = appearance
+        let target = TooltipTarget(
+            token: token,
+            text: trimmed,
+            anchorRect: anchorRect,
+            appearance: appearance
+        )
 
-        if panel?.isVisible == true {
-            presentCurrent(animated: false)
+        switch state {
+        case .visible:
+            state = .visible(target: target)
+            present(target, animated: false)
+        case .pendingShow(_, let task):
+            state = .pendingShow(target: target, task: task)
+        case .cold, .warmCooldown:
+            break
         }
     }
 
     func hoverExited(token: UUID) {
-        guard activeToken == token else { return }
-        pendingTask?.cancel()
-        pendingTask = nil
-        activeToken = nil
-
-        if panel?.isVisible == true {
-            lastVisibleAt = Date()
+        switch state {
+        case .pendingShow(let target, let task) where target.token == token:
+            task.cancel()
+            state = .cold
+        case .visible(let target) where target.token == token:
             panel?.orderOut(nil)
+            state = .warmCooldown(until: Date().addingTimeInterval(warmHandoffWindow))
+        default:
+            break
         }
     }
 
     func dismissAll() {
-        pendingTask?.cancel()
-        pendingTask = nil
-        activeToken = nil
-        lastVisibleAt = nil
+        if case .pendingShow(_, let task) = state {
+            task.cancel()
+        }
+        state = .cold
         panel?.orderOut(nil)
     }
 
-    private func presentCurrent(animated: Bool) {
+    private func present(_ target: TooltipTarget, animated: Bool) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
@@ -130,7 +175,7 @@ final class PanelTooltipController {
         if let existing = self.hostingView {
             hostingView = existing
         } else {
-            let created = NSHostingView(rootView: PanelTooltipContent(text: currentText))
+            let created = NSHostingView(rootView: PanelTooltipContent(text: target.text))
             created.wantsLayer = true
             created.layer?.backgroundColor = NSColor.clear.cgColor
             created.sizingOptions = [.intrinsicContentSize]
@@ -139,22 +184,22 @@ final class PanelTooltipController {
             hostingView = created
         }
 
-        panel.appearance = currentAppearance
-        hostingView.appearance = currentAppearance
+        panel.appearance = target.appearance
+        hostingView.appearance = target.appearance
 
         let size = Self.fittedSize(
             in: hostingView,
-            text: currentText,
+            text: target.text,
             maxWidth: Self.maxTooltipWidth
         )
         guard size.width > 0, size.height > 0 else { return }
 
-        let anchorCenter = NSPoint(x: currentAnchor.midX, y: currentAnchor.midY)
+        let anchorCenter = NSPoint(x: target.anchorRect.midX, y: target.anchorRect.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(anchorCenter) } ?? NSScreen.main
         let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = PanelTooltipPlacement.frame(
             for: size,
-            anchor: currentAnchor,
+            anchor: target.anchorRect,
             visibleFrame: visibleFrame
         )
 

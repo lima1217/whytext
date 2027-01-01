@@ -3,10 +3,18 @@ import SwiftUI
 import WhyTextCore
 
 struct HotKeyRecorderView: View {
+    private enum RecordingState {
+        case idle
+        case recording
+
+        var isRecording: Bool { self == .recording }
+    }
+
     @Binding var shortcut: KeyboardShortcut?
-    @State private var isRecording = false
+    @State private var recordingState: RecordingState = .idle
 
     var body: some View {
+        let isRecording = recordingState.isRecording
         HStack(spacing: Spacing.x2) {
             // Monospaced: shortcut keycaps read cleanly with uniform glyph width.
             Text(isRecording ? L10n.t("按键中…") : (shortcut?.displayString ?? L10n.t("未设置")))
@@ -28,13 +36,13 @@ struct HotKeyRecorderView: View {
                 .accessibilityValue(shortcut?.displayString ?? L10n.t("未设置"))
 
             Button(isRecording ? L10n.t("取消") : L10n.t("录制")) {
-                isRecording.toggle()
+                recordingState = isRecording ? .idle : .recording
             }
             .accessibilityLabel(isRecording ? L10n.t("正在录制快捷键，请按下组合键，按 Esc 取消") : L10n.t("录制快捷键"))
 
             Button {
                 shortcut = nil
-                isRecording = false
+                recordingState = .idle
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 13, weight: .medium))
@@ -53,9 +61,9 @@ struct HotKeyRecorderView: View {
             if isRecording {
                 KeyCaptureView { captured in
                     shortcut = captured
-                    isRecording = false
+                    recordingState = .idle
                 } onCancel: {
-                    isRecording = false
+                    recordingState = .idle
                 }
                 .frame(width: 1, height: 1)
                 .accessibilityHidden(true)

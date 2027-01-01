@@ -2,8 +2,13 @@ import SwiftUI
 import WhyTextCore
 
 struct MemorySettingsView: View {
+    private enum ExportState {
+        case idle
+        case failed(String)
+    }
+
     @EnvironmentObject private var appModel: AppModel
-    @State private var exportError: String?
+    @State private var exportState: ExportState = .idle
     @State private var confirmingClear = false
     @State private var glossaryQuery = ""
 
@@ -81,9 +86,9 @@ struct MemorySettingsView: View {
             LabeledContent {
                 HStack(spacing: Spacing.x2) {
                     Button(L10n.t("导出到文件夹…")) {
-                        exportError = nil
+                        exportState = .idle
                         appModel.exportReadingMemory { error in
-                            exportError = error
+                            exportState = error.map(ExportState.failed) ?? .idle
                         }
                     }
                     .disabled(!hasData)
@@ -97,8 +102,8 @@ struct MemorySettingsView: View {
                 CaptionText(text: L10n.f("已记录 %@ 条，只保存在这台 Mac 上。", appModel.readingMemory.recordCount.formatted()))
             }
 
-            if let exportError {
-                CaptionText(text: exportError)
+            if case .failed(let message) = exportState {
+                CaptionText(text: message)
             }
         }
         .confirmationDialog(

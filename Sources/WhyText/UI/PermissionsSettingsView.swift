@@ -101,11 +101,11 @@ struct PermissionsSettingsView: View {
         HStack(spacing: Spacing.x2) {
             Spacer()
 
-            if !appModel.selectionDiagnosticsReport.isEmpty {
+            if case .completed(let report, _, _) = appModel.selectionDiagnostics, !report.isEmpty {
                 Button(L10n.t("复制诊断结果")) {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
-                    pasteboard.setString(appModel.selectionDiagnosticsReport, forType: .string)
+                    pasteboard.setString(report, forType: .string)
                 }
             }
 
@@ -116,24 +116,37 @@ struct PermissionsSettingsView: View {
             } label: {
                 PendingButtonLabel(
                     title: L10n.t("2 秒后读取选中文字"),
-                    isPending: appModel.selectionDiagnosticsPending
+                    isPending: isDiagnosticsPending
                 )
             }
-            .disabled(appModel.selectionDiagnosticsPending)
+            .disabled(isDiagnosticsPending)
         }
 
-        if hasDiagnosticsOutput {
+        switch appModel.selectionDiagnostics {
+        case .idle:
+            EmptyView()
+        case .pending(let message, _):
+            ScrollView {
+                Text(message)
+                    .font(AstryxFont.microMono)
+                    .lineSpacing(2)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 200)
+            .settingsWell(padding: Spacing.x2)
+        case .completed(let report, let textPreview, _):
             VStack(alignment: .leading, spacing: Spacing.x2) {
-                if !appModel.selectionDiagnosticsTextPreview.isEmpty {
-                    Text(L10n.f("选中文本预览：%@", appModel.selectionDiagnosticsTextPreview))
+                if !textPreview.isEmpty {
+                    Text(L10n.f("选中文本预览：%@", textPreview))
                         .font(AstryxFont.caption)
                         .lineLimit(2)
                         .textSelection(.enabled)
                 }
 
-                if !appModel.selectionDiagnosticsReport.isEmpty {
+                if !report.isEmpty {
                     ScrollView {
-                        Text(appModel.selectionDiagnosticsReport)
+                        Text(report)
                             .font(AstryxFont.microMono)
                             .lineSpacing(2)
                             .textSelection(.enabled)
@@ -146,9 +159,8 @@ struct PermissionsSettingsView: View {
         }
     }
 
-    private var hasDiagnosticsOutput: Bool {
-        appModel.selectionDiagnosticsUpdatedAt != nil
-            || !appModel.selectionDiagnosticsTextPreview.isEmpty
-            || !appModel.selectionDiagnosticsReport.isEmpty
+    private var isDiagnosticsPending: Bool {
+        if case .pending = appModel.selectionDiagnostics { return true }
+        return false
     }
 }

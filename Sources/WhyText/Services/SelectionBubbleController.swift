@@ -7,20 +7,40 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
     /// Receive the bubble's frame, so the panel can grow out of where it was.
     var onTranslate: ((NSRect?) -> Void)?
 
-    private var panel: NSPanel?
-    /// Bumped by every show and hide, so a fade-out that finishes after the bubble
-    /// was shown again doesn't close the new one.
-    private var presentationID = 0
-    private var outsideEventMonitor: Any?
-    private var autoDismissTask: Task<Void, Never>?
-    private var isHoverPaused = false
-    private var isDismissing = false
+    private enum DismissTimer {
+        case armed(Task<Void, Never>)
+        case pausedByHover
+
+        func cancel() {
+            if case .armed(let task) = self {
+                task.cancel()
+            }
+        }
+    }
+
+    private enum Lifecycle {
+        case hidden
+        case visible(panel: NSPanel, id: Int, dismissTimer: DismissTimer, outsideMonitor: Any?)
+        case dismissing(panel: NSPanel, id: Int)
+
+        var panel: NSPanel? {
+            switch self {
+            case .hidden:
+                nil
+            case .visible(let panel, _, _, _), .dismissing(let panel, _):
+                panel
+            }
+        }
+    }
+
+    private var lifecycle: Lifecycle = .hidden
+    /// Bumped by every show, hide, and close so a stale fade-out completion never closes a newer bubble.
+    private var nextPresentationID = 0
 
     func show(at mouseLocation: NSPoint, anchorRect: CGRect? = nil) {
-        autoDismissTask?.cancel()
-        isHoverPaused = false
-        isDismissing = false
-        presentationID += 1
+        tearDownActiveInteraction()
+        nextPresentationID += 1
+        let id = nextPresentationID
 
         let hostingView = NSHostingView(rootView: SelectionBubbleBar(
             onTranslate: { [weak self] in
@@ -34,82 +54,78 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
         // Labels are localized, so the bubble takes the width its content needs.
         let size = hostingView.fittingSize
 
-        if let panel {
-            panel.setContentSize(size)
-            panel.contentView = hostingView
-            positionBubble(panel: panel, at: mouseLocation, anchorRect: anchorRect, size: size)
-            // Picks up from a half-finished fade-out instead of popping to full opacity.
-            PanelChromeMotion.present(panel: panel, to: panel.frame)
-            panel.invalidateShadow()
-            startOutsideEventMonitor()
-            scheduleAutoDismiss()
-            return
+        let panel: NSPanel
+        if let existing = lifecycle.panel {
+            existing.setContentSize(size)
+            existing.contentView = hostingView
+            panel = existing
+        } else {
+            let created = NSPanel(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            created.isReleasedWhenClosed = false
+            created.backgroundColor = .clear
+            created.isOpaque = false
+            // Window shadow follows opaque content alpha — use this instead of a SwiftUI
+            // `.shadow` clipped by the rectangular panel frame (which left sharp corners).
+            created.hasShadow = true
+            created.level = .floating
+            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+            created.hidesOnDeactivate = false
+            created.ignoresMouseEvents = false
+            created.allowsToolTipsWhenApplicationIsInactive = true
+            created.contentView = hostingView
+            created.delegate = self
+            panel = created
         }
 
-        let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-
-        panel.isReleasedWhenClosed = false
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        // Window shadow follows opaque content alpha — use this instead of a SwiftUI
-        // `.shadow` clipped by the rectangular panel frame (which left sharp corners).
-        panel.hasShadow = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.hidesOnDeactivate = false
-        panel.ignoresMouseEvents = false
-        panel.allowsToolTipsWhenApplicationIsInactive = true
-        panel.contentView = hostingView
-        panel.delegate = self
-
-        self.panel = panel
-
         positionBubble(panel: panel, at: mouseLocation, anchorRect: anchorRect, size: size)
+        // Picks up from a half-finished fade-out instead of popping to full opacity.
         PanelChromeMotion.present(panel: panel, to: panel.frame)
         panel.invalidateShadow()
 
-        startOutsideEventMonitor()
-        scheduleAutoDismiss()
+        let monitor = makeOutsideEventMonitor()
+        let timer = makeAutoDismissTask(presentationID: id)
+        lifecycle = .visible(panel: panel, id: id, dismissTimer: .armed(timer), outsideMonitor: monitor)
     }
 
     func hide() {
-        autoDismissTask?.cancel()
-        autoDismissTask = nil
-        isHoverPaused = false
-        stopOutsideEventMonitor()
+        guard case .visible(let panel, _, let dismissTimer, let outsideMonitor) = lifecycle else {
+            return
+        }
+        dismissTimer.cancel()
+        removeMonitor(outsideMonitor)
 
-        guard let panel, !isDismissing else { return }
-
-        isDismissing = true
-        presentationID += 1
-        let id = presentationID
+        nextPresentationID += 1
+        let id = nextPresentationID
+        lifecycle = .dismissing(panel: panel, id: id)
         PanelChromeMotion.dismiss(panel: panel) { [weak self] in
-            guard let self, self.presentationID == id else { return }
-            self.panel?.close()
-            self.panel = nil
-            self.isDismissing = false
+            guard let self, case .dismissing(let activePanel, let activeID) = self.lifecycle,
+                  activeID == id else { return }
+            activePanel.close()
+            self.lifecycle = .hidden
         }
     }
 
     var isVisible: Bool {
-        panel?.isVisible == true && !isDismissing
+        if case .visible(let panel, _, _, _) = lifecycle {
+            return panel.isVisible
+        }
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {
-        autoDismissTask?.cancel()
-        stopOutsideEventMonitor()
-        panel = nil
-        isDismissing = false
+        tearDownActiveInteraction()
+        nextPresentationID += 1
+        lifecycle = .hidden
     }
 
     /// The bubble fades where it is while the panel grows out of its frame.
     private func handleAction(_ action: ((NSRect?) -> Void)?) {
-        let frame = panel?.frame
+        let frame = lifecycle.panel?.frame
         hide()
         action?(frame)
     }
@@ -167,37 +183,36 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
     }
 
     /// Auto-dismiss after 6 seconds unless the pointer is over the bubble (pause/resume).
-    private func scheduleAutoDismiss() {
-        autoDismissTask?.cancel()
-        guard !isHoverPaused else { return }
-        autoDismissTask = Task { @MainActor in
+    private func makeAutoDismissTask(presentationID: Int) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
-            guard !Task.isCancelled else { return }
-            guard !self.isHoverPaused else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard case .visible(_, let activeID, .armed, _) = self.lifecycle,
+                  activeID == presentationID else { return }
             self.hide()
         }
     }
 
     private func setHoverPaused(_ hovering: Bool) {
-        guard !isDismissing else { return }
-        isHoverPaused = hovering
+        guard case .visible(let panel, let id, let dismissTimer, let outsideMonitor) = lifecycle else {
+            return
+        }
         if hovering {
-            autoDismissTask?.cancel()
-            autoDismissTask = nil
-        } else if panel != nil {
-            scheduleAutoDismiss()
+            dismissTimer.cancel()
+            lifecycle = .visible(panel: panel, id: id, dismissTimer: .pausedByHover, outsideMonitor: outsideMonitor)
+        } else if case .pausedByHover = dismissTimer {
+            let task = makeAutoDismissTask(presentationID: id)
+            lifecycle = .visible(panel: panel, id: id, dismissTimer: .armed(task), outsideMonitor: outsideMonitor)
         }
     }
 
-    private func startOutsideEventMonitor() {
-        stopOutsideEventMonitor()
-
-        outsideEventMonitor = NSEvent.addGlobalMonitorForEvents(
+    private func makeOutsideEventMonitor() -> Any? {
+        NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
         ) { [weak self] _ in
             let point = NSEvent.mouseLocation
             Task { @MainActor [weak self] in
-                guard let self, let panel = self.panel, !self.isDismissing else { return }
+                guard let self, case .visible(let panel, _, _, _) = self.lifecycle else { return }
                 if panel.frame.insetBy(dx: -6, dy: -6).contains(point) {
                     return
                 }
@@ -206,10 +221,16 @@ final class SelectionBubbleController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func stopOutsideEventMonitor() {
-        if let outsideEventMonitor {
-            NSEvent.removeMonitor(outsideEventMonitor)
-            self.outsideEventMonitor = nil
+    private func tearDownActiveInteraction() {
+        if case .visible(_, _, let dismissTimer, let outsideMonitor) = lifecycle {
+            dismissTimer.cancel()
+            removeMonitor(outsideMonitor)
+        }
+    }
+
+    private func removeMonitor(_ monitor: Any?) {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
         }
     }
 

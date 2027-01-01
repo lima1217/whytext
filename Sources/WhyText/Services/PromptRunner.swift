@@ -180,11 +180,13 @@ final class PromptRunner: Sendable {
 /// Collects chunk output from concurrent tasks and forwards throttled, in-order
 /// updates to the UI.
 private actor ChunkProgress {
+    private enum OutputPhase {
+        case beforeVisibleText(lastActivity: LLMActivity?)
+        case streaming(lastSent: String, lastUpdate: Date)
+    }
+
     private var assembly: ChunkAssembly
-    private var lastActivity: LLMActivity?
-    private var lastUpdate = Date.distantPast
-    private var lastSent: String?
-    private var hasVisibleText = false
+    private var outputPhase: OutputPhase = .beforeVisibleText(lastActivity: nil)
     /// Serializes async UI deliveries so actor reentrancy never reorders callbacks.
     private var deliveryTask: Task<Void, Never>?
     private let onActivity: @Sendable (LLMActivity) async -> Void
@@ -210,13 +212,13 @@ private actor ChunkProgress {
     }
 
     func activity(_ activity: LLMActivity) {
-        guard !hasVisibleText, activity != lastActivity else { return }
-        lastActivity = activity
+        guard case .beforeVisibleText(let lastActivity) = outputPhase,
+              activity != lastActivity else { return }
+        outputPhase = .beforeVisibleText(lastActivity: activity)
         enqueue { [onActivity] in await onActivity(activity) }
     }
 
     func partial(_ text: String, at index: Int) {
-        lastActivity = nil
         assembly.setPartial(text, at: index)
         enqueueSend(force: false)
     }
@@ -243,27 +245,30 @@ private actor ChunkProgress {
 
     private func enqueueSend(force: Bool) {
         let text = assembly.visibleText
-        guard text != lastSent else { return }
+        guard !text.isEmpty else { return }
+
         let now = Date()
-        // First visible characters land immediately (0ms) for lowest perceived TTFT.
-        // Afterwards adapt cadence to text length: snappy ~20fps early on, easing off
-        // for very long Markdown outputs so full re-layout stays smooth.
-        let isFirstVisible = !hasVisibleText && !text.isEmpty
-        let throttleInterval: TimeInterval
-        if text.count < 800 {
-            throttleInterval = 0.05
-        } else if text.count < 2000 {
-            throttleInterval = 0.08
-        } else {
-            throttleInterval = 0.12
+        switch outputPhase {
+        case .beforeVisibleText:
+            // First visible characters land immediately (0ms) for lowest perceived TTFT.
+            outputPhase = .streaming(lastSent: text, lastUpdate: now)
+            enqueue { [onUpdate] in await onUpdate(text) }
+        case .streaming(let lastSent, let lastUpdate):
+            guard text != lastSent else { return }
+            // Adapt cadence to text length: snappy ~20fps early on, easing off
+            // for very long Markdown outputs so full re-layout stays smooth.
+            let throttleInterval: TimeInterval
+            if text.count < 800 {
+                throttleInterval = 0.05
+            } else if text.count < 2000 {
+                throttleInterval = 0.08
+            } else {
+                throttleInterval = 0.12
+            }
+            guard force || now.timeIntervalSince(lastUpdate) >= throttleInterval else { return }
+            outputPhase = .streaming(lastSent: text, lastUpdate: now)
+            enqueue { [onUpdate] in await onUpdate(text) }
         }
-        guard force || isFirstVisible || now.timeIntervalSince(lastUpdate) >= throttleInterval else { return }
-        lastUpdate = now
-        lastSent = text
-        if !text.isEmpty {
-            hasVisibleText = true
-        }
-        enqueue { [onUpdate] in await onUpdate(text) }
     }
 
     private func enqueue(_ work: @escaping @Sendable () async -> Void) {

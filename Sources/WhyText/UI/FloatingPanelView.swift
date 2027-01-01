@@ -54,9 +54,20 @@ private struct ResultContentHeightKey: PreferenceKey {
 }
 
 struct FloatingPanelView: View {
+    private enum ResultHeightMeasurement: Equatable {
+        case unmeasured
+        case measured(CGFloat)
+
+        var value: CGFloat? {
+            if case .measured(let height) = self { return height }
+            return nil
+        }
+    }
+
     @EnvironmentObject private var appModel: AppModel
     @State private var shakeOffset: CGFloat = 0
-    @State private var resultContentHeight: CGFloat = 0
+    @State private var shakeTask: Task<Void, Never>?
+    @State private var resultHeightMeasurement: ResultHeightMeasurement = .unmeasured
 
     var body: some View {
         ZStack {
@@ -114,7 +125,14 @@ struct FloatingPanelView: View {
         .offset(x: shakeOffset)
         .tint(AstryxColor.accent)
         .onChange(of: appModel.panelState.lookupSessionID) { _ in
-            resultContentHeight = 0
+            resultHeightMeasurement = .unmeasured
+            shakeTask?.cancel()
+            shakeTask = nil
+            shakeOffset = 0
+        }
+        .onDisappear {
+            shakeTask?.cancel()
+            shakeTask = nil
         }
         .onChange(of: footerMetaRow) { _ in
             appModel.schedulePanelRefit(force: true)
@@ -135,17 +153,18 @@ struct FloatingPanelView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = appModel.panelState.errorMessage, !error.isEmpty {
+        switch appModel.panelState.content {
+        case .error(let error):
             errorView(error)
                 .transition(panelContentTransition)
-        } else if appModel.panelState.phase == .input {
-            ManualInputView()
+        case .input(let hint, let needsAccessibility):
+            ManualInputView(hint: hint, needsAccessibility: needsAccessibility)
                 .transition(panelContentTransition)
-        } else if appModel.panelState.isLoading && !hasResult {
-            loadingView
+        case .loading(let loading):
+            loadingView(loading)
                 .transition(panelContentTransition)
-        } else {
-            resultView
+        case .result(let result):
+            resultView(result)
                 .transition(panelContentTransition)
         }
     }
@@ -155,21 +174,33 @@ struct FloatingPanelView: View {
         .opacity
     }
 
-    private var resultView: some View {
-        ScrollViewReader { proxy in
+    private func resultView(_ result: PanelResultState) -> some View {
+        let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let textToRender = trimmed.isEmpty ? " " : trimmed
+        let isTranslating: Bool
+        let progress: ChunkProgressSnapshot?
+        if case .translating(let chunkProgress) = result.streaming {
+            isTranslating = true
+            progress = chunkProgress
+        } else {
+            isTranslating = false
+            progress = nil
+        }
+
+        return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: Spacing.x3) {
-                        MarkdownTextView(markdown: displayText, fontSize: fontSize)
+                        MarkdownTextView(markdown: textToRender, fontSize: fontSize)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if appModel.panelState.isLoading && appModel.panelState.followUps.isEmpty {
-                            StreamingIndicatorRow(chunkProgress: appModel.panelState.chunkProgress)
+                        if isTranslating && result.followUps.isEmpty {
+                            StreamingIndicatorRow(chunkProgress: progress)
                                 .transition(.opacity)
                         }
 
-                        ForEach(appModel.panelState.followUps) { turn in
+                        ForEach(result.followUps) { turn in
                             FollowUpTurnView(turn: turn, fontSize: fontSize)
                         }
                     }
@@ -198,15 +229,20 @@ struct FloatingPanelView: View {
             .hairlineBorder(cornerRadius: PanelTokens.cardRadius)
             .onPreferenceChange(ResultContentHeightKey.self) { measuredHeight in
                 guard measuredHeight > 0 else { return }
-                let hadMeasurement = resultContentHeight > 0
-                guard abs(measuredHeight - resultContentHeight) > 0.5 else { return }
-                resultContentHeight = measuredHeight
+                let hadMeasurement: Bool
+                if case .measured(let previousHeight) = resultHeightMeasurement {
+                    guard abs(measuredHeight - previousHeight) > 0.5 else { return }
+                    hadMeasurement = true
+                } else {
+                    hadMeasurement = false
+                }
+                resultHeightMeasurement = .measured(measuredHeight)
                 // Force refit on first measurement (may shrink from previous tall panel)
                 // and once loading completes (reclaims streaming indicator height).
                 let shouldForce = !hadMeasurement || !appModel.panelState.isLoading
                 appModel.schedulePanelRefit(force: shouldForce)
             }
-            .onChange(of: appModel.panelState.followUps) { _ in
+            .onChange(of: result.followUps) { _ in
                 proxy.scrollTo(Self.scrollBottomID, anchor: .bottom)
             }
         }
@@ -214,8 +250,8 @@ struct FloatingPanelView: View {
             minWidth: PanelTokens.minWidth,
             idealWidth: PanelTokens.idealWidth(for: fontSize),
             minHeight: 0,
-            idealHeight: resultContentHeight > 0 ? resultContentHeight : nil,
-            maxHeight: resultContentHeight > 0 ? resultContentHeight : PanelTokens.initialFallbackMaxHeight
+            idealHeight: resultHeightMeasurement.value,
+            maxHeight: resultHeightMeasurement.value ?? PanelTokens.initialFallbackMaxHeight
         )
     }
 
@@ -230,20 +266,22 @@ struct FloatingPanelView: View {
     }
 
     private var showsFollowUpField: Bool {
-        hasResult
-            && appModel.panelState.lastInputText != nil
-            && (appModel.panelState.errorMessage?.isEmpty ?? true)
+        if case .result(let result) = appModel.panelState.content {
+            return !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && appModel.panelState.lastInputText != nil
+        }
+        return false
     }
 
-    private var loadingView: some View {
+    private func loadingView(_ loading: PanelLoadingState) -> some View {
         VStack(alignment: .leading, spacing: Spacing.x2_5) {
             HStack(spacing: Spacing.x2) {
                 LoadingStageLabel(
-                    activity: appModel.panelState.activity,
+                    activity: loading.activity,
                     targetLanguage: appModel.panelState.targetLanguage,
                     providerName: appModel.panelState.activeProviderName,
-                    chunkProgress: appModel.panelState.chunkProgress,
-                    startedAt: appModel.panelState.requestStartedAt
+                    chunkProgress: loading.chunkProgress,
+                    startedAt: loading.startedAt
                 )
                 Spacer(minLength: 0)
                 PanelIconButton(systemName: "stop.circle", label: L10n.t("停止")) {
@@ -251,7 +289,7 @@ struct FloatingPanelView: View {
                 }
             }
 
-            if let progress = appModel.panelState.chunkProgress, progress.total > 1 {
+            if let progress = loading.chunkProgress, progress.total > 1 {
                 ChunkProgressBar(completed: progress.completed, total: progress.total)
             }
 
@@ -309,13 +347,13 @@ struct FloatingPanelView: View {
     }
 
     /// Error: a card with the message and recovery actions. Shake animation on appear.
-    private func errorView(_ message: String) -> some View {
+    private func errorView(_ error: PanelError) -> some View {
         VStack(alignment: .leading, spacing: Spacing.x3) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.x2) {
                 Image(systemName: Tone.danger.icon)
                     .foregroundStyle(Color(nsColor: .systemRed))
                     .accessibilityHidden(true)
-                Text(message)
+                Text(error.message)
                     .foregroundStyle(AstryxColor.textPrimary)
                     .font(AstryxFont.body)
                     .lineSpacing(3)
@@ -326,12 +364,13 @@ struct FloatingPanelView: View {
             HStack(spacing: Spacing.x2) {
                 Spacer(minLength: 0)
 
-                if appModel.panelState.errorSystemSettingsURL != nil {
+                switch error.action {
+                case .openSystemSettings:
                     Button(L10n.t("打开系统设置")) { appModel.openErrorSystemSettings() }
-                }
-
-                if appModel.panelState.errorNeedsSettings {
+                case .openSettings:
                     Button(L10n.t("打开设置")) { appModel.openSettingsWindow() }
+                case .none:
+                    EmptyView()
                 }
 
                 if canRetry {
@@ -345,7 +384,7 @@ struct FloatingPanelView: View {
         .panelCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.t("翻译失败"))
-        .accessibilityValue(message)
+        .accessibilityValue(error.message)
         .onAppear {
             guard !MotionPreference.reduceMotion else { return }
             triggerShake()
@@ -355,39 +394,44 @@ struct FloatingPanelView: View {
     // MARK: - Shake Animation
 
     private func triggerShake() {
-        withAnimation(AstryxMotion.quick) { shakeOffset = 6 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            withAnimation(AstryxMotion.quick) { shakeOffset = -5 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            withAnimation(AstryxMotion.quick) { shakeOffset = 3 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
-            withAnimation(AstryxMotion.quick) { shakeOffset = -2 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
-            // Momentum settle — underdamped only because the shake carried velocity.
-            withAnimation(.astryxSpring(response: 0.18, damping: 0.82)) { shakeOffset = 0 }
+        shakeTask?.cancel()
+        let steps: [(delayMs: UInt64, offset: CGFloat, isSettle: Bool)] = [
+            (0, 6, false),
+            (80, -5, false),
+            (80, 3, false),
+            (80, -2, false),
+            (60, 0, true),
+        ]
+        shakeTask = Task { @MainActor in
+            for step in steps {
+                if step.delayMs > 0 {
+                    try? await Task.sleep(nanoseconds: step.delayMs * 1_000_000)
+                }
+                guard !Task.isCancelled else { return }
+                let animation: Animation = step.isSettle
+                    ? .astryxSpring(response: 0.18, damping: 0.82)
+                    : AstryxMotion.quick
+                withAnimation(animation) {
+                    shakeOffset = step.offset
+                }
+            }
+            shakeTask = nil
         }
     }
 
     // MARK: - Helpers
 
     private var contentStateKey: String {
-        if let error = appModel.panelState.errorMessage, !error.isEmpty {
-            return "error"
+        switch appModel.panelState.content {
+        case .error: "error"
+        case .input: "input"
+        case .loading: "loading"
+        case .result: "result:\(hasResult)"
         }
-        if appModel.panelState.phase == .input {
-            return "input"
-        }
-        if appModel.panelState.isLoading && !hasResult {
-            return "loading"
-        }
-        return "result:\(hasResult)"
     }
 
     private var hasResult: Bool {
-        !appModel.panelState.resultText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        appModel.panelState.hasVisibleResult
     }
 
     private struct FooterMeta: Equatable {
@@ -431,22 +475,19 @@ struct FloatingPanelView: View {
         footerMetaRow?.text
     }
 
-    private var displayText: String {
-        let trimmed = appModel.panelState.resultText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? " " : trimmed
-    }
-
     private var accessibilityLabel: String {
-        if appModel.panelState.isLoading {
-            return L10n.t("正在翻译")
+        switch appModel.panelState.content {
+        case .loading:
+            L10n.t("正在翻译")
+        case .error:
+            L10n.t("翻译失败")
+        case .result(let result):
+            result.isBusy
+                ? L10n.t("正在翻译")
+                : (hasResult ? L10n.t("翻译结果") : L10n.t("翻译窗口"))
+        case .input:
+            L10n.t("翻译窗口")
         }
-        if let error = appModel.panelState.errorMessage, !error.isEmpty {
-            return L10n.t("翻译失败")
-        }
-        if hasResult {
-            return L10n.t("翻译结果")
-        }
-        return L10n.t("翻译窗口")
     }
 
     private var accessibilityValue: String {
@@ -472,9 +513,20 @@ struct FloatingPanelView: View {
 }
 
 struct FloatingPanelTitlebarView: View {
+    private enum CopyFeedback {
+        case idle
+        case copied(resetTask: Task<Void, Never>)
+
+        var isCopied: Bool {
+            if case .copied = self { return true }
+            return false
+        }
+    }
+
     @EnvironmentObject private var appModel: AppModel
-    @State private var didCopy = false
-    @State private var copyResetTask: Task<Void, Never>?
+    @State private var copyFeedback: CopyFeedback = .idle
+
+    private var didCopy: Bool { copyFeedback.isCopied }
 
     var body: some View {
         let pinned = appModel.isPanelPinned
@@ -619,19 +671,22 @@ struct FloatingPanelTitlebarView: View {
     private func copyResult() {
         guard appModel.panelState.canCopyResult else { return }
         appModel.copyResultRichTextToPasteboard()
-        didCopy = true
-        copyResetTask?.cancel()
-        copyResetTask = Task { @MainActor in
+        if case .copied(let existing) = copyFeedback {
+            existing.cancel()
+        }
+        let resetTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             guard !Task.isCancelled else { return }
-            didCopy = false
+            copyFeedback = .idle
         }
+        copyFeedback = .copied(resetTask: resetTask)
     }
 
     private func resetCopyFeedback() {
-        copyResetTask?.cancel()
-        copyResetTask = nil
-        didCopy = false
+        if case .copied(let existing) = copyFeedback {
+            existing.cancel()
+        }
+        copyFeedback = .idle
     }
 }
 
@@ -1083,11 +1138,13 @@ private struct SourceTextDisclosure: View {
 /// ⌘↩ translates, Esc closes; plain Return inserts a newline.
 private struct ManualInputView: View {
     @EnvironmentObject private var appModel: AppModel
+    var hint: String?
+    var needsAccessibility: Bool
     @State private var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.x2) {
-            if let hint = appModel.panelState.inputHint {
+            if let hint {
                 HStack(spacing: Spacing.x2) {
                     Text(hint)
                         .font(AstryxFont.caption)
@@ -1095,7 +1152,7 @@ private struct ManualInputView: View {
                         .foregroundStyle(AstryxColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if appModel.panelState.inputNeedsAccessibility {
+                    if needsAccessibility {
                         Button(L10n.t("打开系统设置")) {
                             appModel.requestAccessibilityPermissionPrompt()
                             appModel.openAccessibilitySettings()
@@ -1315,7 +1372,8 @@ private struct FollowUpTurnView: View {
             .foregroundStyle(AstryxColor.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let error = turn.errorMessage {
+            switch turn.status {
+            case .failed(let error):
                 HStack(alignment: .top, spacing: Spacing.x2) {
                     StatusDot(tone: .danger)
                         .padding(.top, 5)
@@ -1333,31 +1391,32 @@ private struct FollowUpTurnView: View {
                     // Center the 28pt button on the first line, level with the dot.
                     .alignmentGuide(.top) { $0[VerticalAlignment.center] - 8.5 }
                 }
-            } else if turn.answer.isEmpty {
+            case .waiting(let activity):
+                let statusText = Self.waitingText(for: activity)
                 HStack(spacing: Spacing.x1_5) {
                     StreamingPulseDot()
-                    Text(followUpStatusText)
+                    Text(statusText)
                         .font(AstryxFont.caption)
                         .foregroundStyle(AstryxColor.textSecondary)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(followUpStatusText)
-            } else {
-                MarkdownTextView(markdown: turn.answer, fontSize: fontSize)
+                .accessibilityLabel(statusText)
+            case .streaming(let answer), .completed(let answer):
+                MarkdownTextView(markdown: answer, fontSize: fontSize)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    private var followUpStatusText: String {
-        switch appModel.panelState.activity {
+    private static func waitingText(for activity: LLMActivity?) -> String {
+        switch activity {
         case .thinking:
-            return L10n.t("模型正在思考…")
+            L10n.t("模型正在思考…")
         case .searching:
-            return L10n.t("正在联网搜索相关背景…")
+            L10n.t("正在联网搜索相关背景…")
         case nil:
-            return L10n.t("正在回答…")
+            L10n.t("正在回答…")
         }
     }
 }

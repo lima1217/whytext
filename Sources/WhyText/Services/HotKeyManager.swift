@@ -4,11 +4,15 @@ import Foundation
 import WhyTextCore
 
 final class HotKeyManager: @unchecked Sendable {
+    private enum Registration {
+        case unregistered
+        case registered(hotKey: EventHotKeyRef, handler: EventHandlerRef)
+    }
+
     var onPressed: (() -> Void)?
 
     private let hotKeyID: EventHotKeyID
-    private var hotKeyRef: EventHotKeyRef?
-    private var handlerRef: EventHandlerRef?
+    private var registration: Registration = .unregistered
 
     /// Each manager owns one shortcut; give each a distinct `id`.
     init(id: UInt32 = 1) {
@@ -25,6 +29,7 @@ final class HotKeyManager: @unchecked Sendable {
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let userData = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
 
+        var installedHandler: EventHandlerRef?
         let handlerStatus = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, event, userData in
@@ -54,10 +59,10 @@ final class HotKeyManager: @unchecked Sendable {
             1,
             &eventType,
             userData,
-            &handlerRef
+            &installedHandler
         )
 
-        guard handlerStatus == noErr else {
+        guard handlerStatus == noErr, let handler = installedHandler else {
             throw HotKeyError.failedToInstallHandler
         }
 
@@ -71,24 +76,19 @@ final class HotKeyManager: @unchecked Sendable {
             0,
             &ref
         )
-        guard registerStatus == noErr, let ref else {
-            unregister()
+        guard registerStatus == noErr, let hotKey = ref else {
+            RemoveEventHandler(handler)
             throw HotKeyError.failedToRegister
         }
 
-        hotKeyRef = ref
+        registration = .registered(hotKey: hotKey, handler: handler)
     }
 
     func unregister() {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
-        }
-
-        if let handlerRef {
-            RemoveEventHandler(handlerRef)
-            self.handlerRef = nil
-        }
+        guard case .registered(let hotKey, let handler) = registration else { return }
+        registration = .unregistered
+        UnregisterEventHotKey(hotKey)
+        RemoveEventHandler(handler)
     }
 }
 

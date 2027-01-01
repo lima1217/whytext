@@ -238,13 +238,27 @@ private struct ProviderDetailView: View {
     let clearAPIKey: () -> Void
     let testConnectivity: (LLMProvider, String) async -> ProviderConnectivityReport
 
+    private enum ConnectivityProbeState {
+        case idle
+        case testing(Task<Void, Never>)
+        case completed(ProviderConnectivityReport)
+
+        var isTesting: Bool {
+            if case .testing = self { return true }
+            return false
+        }
+
+        var report: ProviderConnectivityReport? {
+            if case .completed(let report) = self { return report }
+            return nil
+        }
+    }
+
     @State private var apiKeyDraft: String = ""
     @State private var showAPIKey: Bool = false
     @State private var showsConnectionDetails: Bool = false
-    @State private var isTestingConnectivity = false
-    @State private var connectivityReport: ProviderConnectivityReport?
+    @State private var probeState: ConnectivityProbeState = .idle
     @State private var autoSaveTask: Task<Void, Never>?
-    @State private var connectivityTestTask: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -303,7 +317,7 @@ private struct ProviderDetailView: View {
 
                 temperatureRow
 
-                if let report = connectivityReport {
+                if let report = probeState.report {
                     statusRow(title: L10n.t("接口地址"), state: report.baseURL)
                     statusRow(title: L10n.t("API Key"), state: report.apiKey)
                     statusRow(title: L10n.t("模型"), state: report.model)
@@ -344,7 +358,7 @@ private struct ProviderDetailView: View {
         }
         .onAppear {
             apiKeyDraft = loadAPIKey()
-            connectivityReport = nil
+            probeState = .idle
             showsConnectionDetails = UISnapshotHarness.expandsDisclosures || shouldExpandConnectionDetailsByDefault
         }
         .onChange(of: apiKeyDraft) { newValue in
@@ -441,10 +455,10 @@ private struct ProviderDetailView: View {
             PendingButtonLabel(
                 title: L10n.t("测试连接"),
                 pendingTitle: L10n.t("测试中…"),
-                isPending: isTestingConnectivity
+                isPending: probeState.isTesting
             )
         }
-        .disabled(isTestingConnectivity)
+        .disabled(probeState.isTesting)
     }
 
     // MARK: - Helpers
@@ -510,30 +524,27 @@ private struct ProviderDetailView: View {
     }
 
     private func resetConnectivityTest() {
-        connectivityTestTask?.cancel()
-        connectivityTestTask = nil
-        isTestingConnectivity = false
-        connectivityReport = nil
+        if case .testing(let task) = probeState {
+            task.cancel()
+        }
+        probeState = .idle
     }
 
     private func runConnectivityTest() {
-        guard !isTestingConnectivity else { return }
-        isTestingConnectivity = true
+        guard !probeState.isTesting else { return }
         let snapshot = provider
         let key = apiKeyDraft
-        connectivityTestTask?.cancel()
-        connectivityTestTask = Task {
+        let task = Task {
             let report = await testConnectivity(snapshot, key)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                self.connectivityReport = report
                 if report.baseURL == .unavailable {
                     self.showsConnectionDetails = true
                 }
-                self.isTestingConnectivity = false
-                self.connectivityTestTask = nil
+                self.probeState = .completed(report)
             }
         }
+        probeState = .testing(task)
     }
 
     private func statusRow(title: String, state: ConnectivityCheckState) -> some View {

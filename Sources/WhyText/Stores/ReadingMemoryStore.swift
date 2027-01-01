@@ -10,13 +10,19 @@ final class ReadingMemoryStore: ObservableObject {
     /// Terms the user starred, with the renderings translations must use.
     @Published private(set) var glossary: [GlossaryEntry] = []
 
+    private enum LoadState {
+        case loading
+        case loaded
+        /// Set by `clearAll()` so a load still in flight cannot resurrect cleared records.
+        case invalidatedByClear
+    }
+
     private(set) var records: [LookupRecord] = [] {
         didSet { recordCount = records.count }
     }
     /// termKey → panel sessions that looked it up.
     private var termSessions: [String: Set<UUID>] = [:]
-    /// Set by `clearAll()` so a load still in flight doesn't bring cleared records back.
-    private var clearedWhileLoading = false
+    private var loadState: LoadState
 
     private let fileURL: URL?
     private let glossaryURL: URL?
@@ -25,6 +31,7 @@ final class ReadingMemoryStore: ObservableObject {
     init(directory: URL? = ReadingMemoryStore.defaultDirectory()) {
         self.fileURL = directory?.appendingPathComponent("lookups.jsonl")
         self.glossaryURL = directory?.appendingPathComponent("glossary.json")
+        self.loadState = fileURL == nil ? .loaded : .loading
         // Small, and needed by the first translation, so read it right away.
         if let glossaryURL, let data = try? Data(contentsOf: glossaryURL) {
             glossary = (try? Self.glossaryDecoder.decode([GlossaryEntry].self, from: data)) ?? []
@@ -34,7 +41,8 @@ final class ReadingMemoryStore: ObservableObject {
         queue.async { [weak self] in
             let loaded = (try? Data(contentsOf: fileURL)).map(LookupLog.decode) ?? []
             Task { @MainActor [weak self] in
-                guard let self, !self.clearedWhileLoading else { return }
+                guard let self, case .loading = self.loadState else { return }
+                self.loadState = .loaded
                 // Lookups appended while loading are newer than anything on disk.
                 self.records = loaded + self.records
                 self.termSessions = [:]
@@ -58,7 +66,7 @@ final class ReadingMemoryStore: ObservableObject {
     }
 
     func clearAll() {
-        clearedWhileLoading = true
+        loadState = .invalidatedByClear
         records = []
         termSessions = [:]
         glossary = []

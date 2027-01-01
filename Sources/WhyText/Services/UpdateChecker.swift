@@ -20,22 +20,48 @@ final class UpdateChecker: ObservableObject {
         case failed(String)
     }
 
-    enum Status: Equatable {
+    enum State: Equatable {
         case idle
         case checking
-        case upToDate
-        case updateAvailable
+        case upToDate(checkedAt: Date)
+        case updateAvailable(AvailableUpdate, checkedAt: Date, install: InstallState)
         case failed(String)
+    }
+
+    private enum ScheduleState {
+        case disabled
+        case active(initialTask: Task<Void, Never>, timer: Timer)
     }
 
     static let releasesPageURL = URL(string: "https://github.com/lima1217/whytext/releases")!
     private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/lima1217/whytext/releases/latest")!
     private static let automaticInterval: TimeInterval = 24 * 60 * 60
 
-    @Published private(set) var availableUpdate: AvailableUpdate?
-    @Published private(set) var status: Status = .idle
-    @Published private(set) var lastCheckedAt: Date?
-    @Published private(set) var installState: InstallState = .idle
+    @Published private(set) var state: State = .idle
+
+    var availableUpdate: AvailableUpdate? {
+        if case .updateAvailable(let update, _, _) = state { return update }
+        return nil
+    }
+
+    var isChecking: Bool {
+        if case .checking = state { return true }
+        return false
+    }
+
+    var installState: InstallState {
+        if case .updateAvailable(_, _, let install) = state { return install }
+        return .idle
+    }
+
+    var lastCheckedAt: Date? {
+        switch state {
+        case .upToDate(let date), .updateAvailable(_, let date, _):
+            date
+        case .idle, .checking, .failed:
+            nil
+        }
+    }
 
     /// Nil for unbundled development builds, which never check automatically.
     let currentVersion: SemanticVersion? = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
@@ -43,49 +69,54 @@ final class UpdateChecker: ObservableObject {
 
     private let session: URLSession
     private let installer = UpdateInstaller()
-    private nonisolated(unsafe) var timer: Timer?
-    private var initialCheckTask: Task<Void, Never>?
+    private nonisolated(unsafe) var scheduleState: ScheduleState = .disabled
 
     init(session: URLSession = .shared) {
         self.session = session
     }
 
     deinit {
-        timer?.invalidate()
-        initialCheckTask?.cancel()
+        if case .active(let initialTask, let timer) = scheduleState {
+            timer.invalidate()
+            initialTask.cancel()
+        }
     }
 
     /// Checks shortly after launch, then once a day while the app runs.
     func setAutomaticChecks(enabled: Bool) {
-        timer?.invalidate()
-        timer = nil
-        initialCheckTask?.cancel()
-        initialCheckTask = nil
+        if case .active(let initialTask, let timer) = scheduleState {
+            timer.invalidate()
+            initialTask.cancel()
+        }
+        scheduleState = .disabled
         guard enabled, currentVersion != nil else { return }
 
         // Don't compete with launch work or a first translation.
-        initialCheckTask = Task { [weak self] in
+        let initialTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard !Task.isCancelled else { return }
             await self?.check()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.automaticInterval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.automaticInterval, repeats: true) { [weak self] _ in
             Task { await self?.check() }
         }
+        scheduleState = .active(initialTask: initialTask, timer: timer)
     }
 
     func check() async {
-        guard status != .checking, !isInstalling else { return }
+        guard !isChecking, !isInstalling else { return }
         guard let currentVersion else {
-            status = .failed(L10n.t("开发版本没有版本号，无法检查更新。"))
+            state = .failed(L10n.t("开发版本没有版本号，无法检查更新。"))
             return
         }
 
-        status = .checking
+        let previousUpdate = availableUpdate
+        let previousInstall = installState
+        state = .checking
         do {
             let release = try await fetchLatestRelease()
             guard !isInstalling else { return }
-            lastCheckedAt = Date()
+            let checkedAt = Date()
             if let latest = SemanticVersion(release.tag_name), latest > currentVersion {
                 let asset = release.assets.first { $0.name.hasPrefix("WhyText-") && $0.name.hasSuffix("-mac.zip") }
                 let nextUpdate = AvailableUpdate(
@@ -93,19 +124,14 @@ final class UpdateChecker: ObservableObject {
                     pageURL: release.html_url,
                     downloadURL: asset?.browser_download_url
                 )
-                if availableUpdate != nextUpdate {
-                    installState = .idle
-                }
-                availableUpdate = nextUpdate
-                status = .updateAvailable
+                let nextInstall = (previousUpdate == nextUpdate) ? previousInstall : .idle
+                state = .updateAvailable(nextUpdate, checkedAt: checkedAt, install: nextInstall)
             } else {
-                availableUpdate = nil
-                installState = .idle
-                status = .upToDate
+                state = .upToDate(checkedAt: checkedAt)
             }
         } catch {
             if !isInstalling {
-                status = .failed(error.localizedDescription)
+                state = .failed(error.localizedDescription)
             }
         }
     }
@@ -129,29 +155,41 @@ final class UpdateChecker: ObservableObject {
 
     /// Downloads, verifies, and installs the available update, then relaunches.
     func installUpdate() {
-        guard !isInstalling, let update = availableUpdate else { return }
+        guard case .updateAvailable(let update, let checkedAt, let install) = state else { return }
+        switch install {
+        case .downloading, .installing:
+            return
+        case .idle, .failed:
+            break
+        }
         guard let downloadURL = update.downloadURL, installer.canInstallInPlace else {
             openDownloadPage()
             return
         }
 
-        installState = .downloading(0)
+        state = .updateAvailable(update, checkedAt: checkedAt, install: .downloading(0))
         Task {
             do {
                 try await installer.install(version: update.version, from: downloadURL) { fraction in
                     Task { @MainActor [weak self] in
-                        guard let self, case .downloading(let current) = self.installState else { return }
+                        guard let self,
+                              case .updateAvailable(let activeUpdate, let activeDate, .downloading(let current)) = self.state,
+                              activeUpdate == update else { return }
                         if fraction >= 1 {
-                            self.installState = .installing
+                            self.state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .installing)
                         } else if fraction > current {
-                            self.installState = .downloading(fraction)
+                            self.state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .downloading(fraction))
                         }
                     }
                 }
-                installState = .installing
+                if case .updateAvailable(let activeUpdate, let activeDate, _) = state, activeUpdate == update {
+                    state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .installing)
+                }
                 installer.relaunch()
             } catch {
-                installState = .failed(error.localizedDescription)
+                if case .updateAvailable(let activeUpdate, let activeDate, _) = state, activeUpdate == update {
+                    state = .updateAvailable(activeUpdate, checkedAt: activeDate, install: .failed(error.localizedDescription))
+                }
             }
         }
     }
