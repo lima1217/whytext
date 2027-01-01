@@ -10,7 +10,9 @@ private enum PanelTokens {
     /// bounded so small sizes stay balanced and large sizes don't overrun the screen.
     static let minWidth: CGFloat = 360
     static let minContentHeight: CGFloat = 72
-    static let maxHeight: CGFloat = 440
+    /// Fallback height cap before the first `GeometryReader` pass measures `resultView`
+    /// (e.g. headless snapshots that query `fittingSize` before presenting the window).
+    static let initialFallbackMaxHeight: CGFloat = 440
     static let sourceMaxHeight: CGFloat = 128
     /// Matches the grouped-form sections in Settings.
     static let cardRadius: CGFloat = 10
@@ -40,9 +42,21 @@ private extension View {
     }
 }
 
+private struct ResultContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 {
+            value = next
+        }
+    }
+}
+
 struct FloatingPanelView: View {
     @EnvironmentObject private var appModel: AppModel
     @State private var shakeOffset: CGFloat = 0
+    @State private var resultContentHeight: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -99,6 +113,18 @@ struct FloatingPanelView: View {
         }
         .offset(x: shakeOffset)
         .tint(AstryxColor.accent)
+        .onChange(of: appModel.panelState.lookupSessionID) { _ in
+            resultContentHeight = 0
+        }
+        .onChange(of: footerMetaRow) { _ in
+            appModel.schedulePanelRefit(force: true)
+        }
+        .onChange(of: showsFollowUpField) { _ in
+            appModel.schedulePanelRefit(force: true)
+        }
+        .onChange(of: showsHistoryNote) { _ in
+            appModel.schedulePanelRefit(force: true)
+        }
         .onExitCommand { appModel.closePanel() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
@@ -154,6 +180,14 @@ struct FloatingPanelView: View {
                 }
                 .padding(.horizontal, PanelTokens.readingHorizontalPadding)
                 .padding(.vertical, PanelTokens.readingVerticalPadding)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: ResultContentHeightKey.self,
+                            value: ceil(proxy.size.height)
+                        )
+                    }
+                )
                 .thinScroller()
             }
             .background(
@@ -162,6 +196,16 @@ struct FloatingPanelView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: PanelTokens.cardRadius, style: .continuous))
             .hairlineBorder(cornerRadius: PanelTokens.cardRadius)
+            .onPreferenceChange(ResultContentHeightKey.self) { measuredHeight in
+                guard measuredHeight > 0 else { return }
+                let hadMeasurement = resultContentHeight > 0
+                guard abs(measuredHeight - resultContentHeight) > 0.5 else { return }
+                resultContentHeight = measuredHeight
+                // Force refit on first measurement (may shrink from previous tall panel)
+                // and once loading completes (reclaims streaming indicator height).
+                let shouldForce = !hadMeasurement || !appModel.panelState.isLoading
+                appModel.schedulePanelRefit(force: shouldForce)
+            }
             .onChange(of: appModel.panelState.followUps) { _ in
                 proxy.scrollTo(Self.scrollBottomID, anchor: .bottom)
             }
@@ -169,7 +213,9 @@ struct FloatingPanelView: View {
         .frame(
             minWidth: PanelTokens.minWidth,
             idealWidth: PanelTokens.idealWidth(for: fontSize),
-            maxHeight: PanelTokens.maxHeight
+            minHeight: 0,
+            idealHeight: resultContentHeight > 0 ? resultContentHeight : nil,
+            maxHeight: resultContentHeight > 0 ? resultContentHeight : PanelTokens.initialFallbackMaxHeight
         )
     }
 

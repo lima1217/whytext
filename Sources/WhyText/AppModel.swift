@@ -393,6 +393,10 @@ final class AppModel: ObservableObject {
         panelController.refit(force: true)
     }
 
+    func schedulePanelRefit(force: Bool = false) {
+        panelController.scheduleRefit(force: force)
+    }
+
     /// The result plus any follow-up exchanges, as Markdown.
     private var transcriptMarkdown: String {
         var parts = [panelState.resultText.trimmingCharacters(in: .whitespacesAndNewlines)]
@@ -515,7 +519,7 @@ final class AppModel: ObservableObject {
             onPartialResult: { [weak self] partial in
                 self?.panelState.activity = nil
                 self?.panelState.resultText = partial
-                self?.panelController.refit(force: !didRefitThisRun)
+                self?.panelController.scheduleRefit(force: !didRefitThisRun)
                 didRefitThisRun = true
             },
             onFinished: { [weak self] result in
@@ -551,6 +555,7 @@ final class AppModel: ObservableObject {
                         }
                     }
                 }
+                self.panelController.scheduleRefit(force: true)
             }
         )
     }
@@ -739,7 +744,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.panelState.activity = nil
                 self.updateFollowUp(id: turnID) { $0.answer = partial }
-                self.panelController.refit()
+                self.panelController.scheduleRefit()
             },
             onFinished: { [weak self] result in
                 guard let self else { return }
@@ -752,7 +757,7 @@ final class AppModel: ObservableObject {
                     // drop an empty turn so it doesn't stay stuck on a loading spinner.
                     guard !answer.isEmpty else {
                         self.panelState.followUps.removeAll { $0.id == turnID && $0.answer.isEmpty }
-                        self.panelController.refit()
+                        self.panelController.scheduleRefit(force: true)
                         return
                     }
                     self.updateFollowUp(id: turnID) { $0.answer = answer }
@@ -763,7 +768,7 @@ final class AppModel: ObservableObject {
                 case .failure(let error):
                     self.updateFollowUp(id: turnID) { $0.errorMessage = TranslationErrorPresenter.userFacingMessage(for: error) }
                 }
-                self.panelController.refit()
+                self.panelController.scheduleRefit(force: true)
             }
         )
         return true

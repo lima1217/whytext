@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import WhyTextCore
 
 /// Deterministic regression tests for stateful services in `WhyTextApp`.
@@ -20,6 +21,7 @@ public enum StateMachineSelfTests {
         testMarkdownRenderingParagraphsAndLinks()
         testRichSelectionToRenderedMarkdownPipeline()
         await testNonActivatingHoverAndTooltipInvariants()
+        await testStreamingPanelDynamicHeightFit()
     }
 
     // MARK: - LLMClient cancellation
@@ -1363,6 +1365,92 @@ public enum StateMachineSelfTests {
             longSize.width <= PanelTooltipController.maxTooltipWidth + 1 && longSize.height > shortSize.height,
             "overlong tooltip wraps within maxTooltipWidth without horizontal overflow"
         )
+    }
+
+    // MARK: - Streaming panel dynamic height fit
+
+    @MainActor
+    private static func testStreamingPanelDynamicHeightFit() async {
+        _ = NSApplication.shared
+
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whytext-panel-fit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let store = SettingsStore(apiKeychainStore: APIKeychainStore(service: "WhyText.PanelFitTest"))
+        let controller = FloatingPanelController()
+        let model = AppModel(
+            settingsStore: store,
+            historyStore: HistoryStore(fileURL: nil),
+            readingMemory: ReadingMemoryStore(directory: tmp),
+            panelController: controller
+        )
+        let anchor = CGRect(x: 120, y: 120, width: 220, height: 24)
+
+        func settle(_ duration: TimeInterval = 0.25) async {
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+        }
+
+        // Start in loading state.
+        model.panelState = PanelState()
+        model.panelState.selectedText = "Streaming layout verification."
+        model.panelState.lastInputText = model.panelState.selectedText
+        model.panelState.targetLanguage = .simplifiedChinese
+        model.panelState.phase = .result
+        model.panelState.isLoading = true
+
+        controller.show(
+            at: NSPoint(x: 120, y: 760),
+            selectionRect: anchor,
+            titlebar: { FloatingPanelTitlebarView().environmentObject(model) },
+            content: { FloatingPanelView().environmentObject(model) }
+        )
+        await settle()
+
+        // 1. Short first streamed partial.
+        model.panelState.resultText = "第一行流式译文。"
+        await settle()
+        let shortHeight = controller.currentFrame?.height ?? 0
+        let maxHeight = controller.currentMaxHeight ?? 0
+        expect(shortHeight > 80 && shortHeight < 300,
+               "short streaming result should stay compact (got \(shortHeight))")
+        expect(maxHeight >= 500, "panel should have ample maxHeight below top anchor (got \(maxHeight))")
+
+        // 2. Medium multi-paragraph streamed partial: panel should grow automatically via preference measurement.
+        let mediumText = (1...5).map { idx in
+            "第 \(idx) 段流式翻译内容：随着模型持续输出更多句子与段落，结果浮窗应当平滑延长以完整展示所有文字。"
+        }.joined(separator: "\n\n")
+        model.panelState.resultText = mediumText
+        await settle()
+        let mediumStreamingHeight = controller.currentFrame?.height ?? 0
+        expect(mediumStreamingHeight > shortHeight + 80,
+               "panel must grow substantially as streamed text grows (short=\(shortHeight), medium=\(mediumStreamingHeight))")
+
+        // 3. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit.
+        model.panelState.isLoading = false
+        controller.scheduleRefit(force: true)
+        await settle()
+        let mediumFinalHeight = controller.currentFrame?.height ?? 0
+        let mediumFittingHeight = controller.currentFittingSize?.height ?? 0
+        expect(mediumFinalHeight < mediumStreamingHeight,
+               "panel should reclaim streaming indicator height on finish (streaming=\(mediumStreamingHeight), final=\(mediumFinalHeight))")
+        expect(abs(mediumFinalHeight - mediumFittingHeight) <= 2,
+               "final height should match exact fitted content height (final=\(mediumFinalHeight), fitting=\(mediumFittingHeight))")
+        expect(mediumFinalHeight <= maxHeight + 1,
+               "final height must stay within maxHeight (final=\(mediumFinalHeight), max=\(maxHeight))")
+
+        // 4. Very long content: panel clamps cleanly at placement.maxHeight without overflowing.
+        let hugeText = (1...30).map { idx in
+            "第 \(idx) 段超长译文：当内容明显超出当前屏幕在生长方向上的可用高度时，结果浮窗应当停在最大高度上限并启用内部滚动，不裁切底部追问栏。"
+        }.joined(separator: "\n\n")
+        model.panelState.resultText = hugeText
+        await settle()
+        let clampedHeight = controller.currentFrame?.height ?? 0
+        expect(abs(clampedHeight - maxHeight) <= 2,
+               "overlong content must clamp cleanly to placement.maxHeight (clamped=\(clampedHeight), max=\(maxHeight))")
+
+        controller.close()
+        await settle(0.2)
     }
 
     private static func requestBodyData(from request: URLRequest) -> Data? {

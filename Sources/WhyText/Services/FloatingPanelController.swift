@@ -23,12 +23,31 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     /// Bumped by every show and close, so a dismiss that finishes after the panel was
     /// shown again doesn't close the new one.
     private var presentationID = 0
+    private var pendingRefitWorkItem: DispatchWorkItem?
+    private var pendingRefitForce = false
+    private var lastResizeTime: CFAbsoluteTime = 0
 
     /// Cap the reading column near ~60–65 Latin / ~31–36 CJK glyphs across 13–24pt body sizes.
     private let maxWidth: CGFloat = 640
     private let minWidth: CGFloat = 280
-    private let maxHeight: CGFloat = 560
+    private let minimumPreferredMaxHeight: CGFloat = 560
+    private let preferredScreenHeightFraction: CGFloat = 0.72
     private let minHeight: CGFloat = 60
+    private let streamingResizeInterval: TimeInterval = 0.05
+
+    var currentFrame: NSRect? {
+        targetFrame ?? panel?.frame
+    }
+
+    var currentMaxHeight: CGFloat? {
+        placement?.maxHeight
+    }
+
+    var currentFittingSize: NSSize? {
+        guard let hostingView = panel?.contentView as? NSHostingView<AnyView> else { return nil }
+        hostingView.layoutSubtreeIfNeeded()
+        return hostingView.fittingSize
+    }
 
     /// Shows the panel beside `selectionRect` (Accessibility coordinates), or beside
     /// the pointer when the selection's position is unknown. With `sourceFrame` (the
@@ -42,6 +61,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     ) {
         presentationID += 1
         isClosingProgrammatically = false
+        cancelPendingRefit()
+        lastResizeTime = 0
         PanelTooltipController.shared.dismissAll()
 
         let hostingView = NSHostingView(rootView: AnyView(content()))
@@ -117,7 +138,17 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             ?? screens.first { $0.frame.contains(mouseLocation) }
             ?? NSScreen.main
         let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        return PanelPlacement.make(anchor: anchor, visibleFrame: visibleFrame, preferredMaxHeight: maxHeight)
+        return PanelPlacement.make(
+            anchor: anchor,
+            visibleFrame: visibleFrame,
+            preferredMaxHeight: preferredMaxHeight(for: visibleFrame)
+        )
+    }
+
+    private func preferredMaxHeight(for visibleFrame: NSRect) -> CGFloat {
+        let available = max(minHeight, visibleFrame.height - 16)
+        let scaled = max(minimumPreferredMaxHeight, round(visibleFrame.height * preferredScreenHeightFraction))
+        return min(available, scaled)
     }
 
     private func fittingSize(of hostingView: NSHostingView<AnyView>, placement: PanelPlacement) -> NSSize {
@@ -155,6 +186,44 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         outsideClickMonitor = nil
     }
 
+    /// Coalesces rapid streaming refits onto the next main-queue layout turn so SwiftUI
+    /// finishes measuring updated text before AppKit reads `fittingSize`.
+    func scheduleRefit(force: Bool = false) {
+        pendingRefitForce = pendingRefitForce || force
+        if force {
+            pendingRefitWorkItem?.cancel()
+            pendingRefitWorkItem = nil
+        }
+        guard pendingRefitWorkItem == nil else { return }
+
+        let now = CFAbsoluteTimeGetCurrent()
+        let delay: TimeInterval = pendingRefitForce
+            ? 0
+            : max(0, streamingResizeInterval - (now - lastResizeTime))
+
+        let workItem = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let shouldForce = self.pendingRefitForce
+                self.pendingRefitForce = false
+                self.pendingRefitWorkItem = nil
+                self.refit(force: shouldForce)
+            }
+        }
+        pendingRefitWorkItem = workItem
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+        } else {
+            DispatchQueue.main.async(execute: workItem)
+        }
+    }
+
+    private func cancelPendingRefit() {
+        pendingRefitWorkItem?.cancel()
+        pendingRefitWorkItem = nil
+        pendingRefitForce = false
+    }
+
     /// Refit the panel to its current content size, keeping the edge next to the
     /// selection fixed. Without `force`, a panel already at its tallest is left alone:
     /// streamed text only grows, and measuring `fittingSize` lays out the whole result.
@@ -163,16 +232,19 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let target = targetFrame ?? panel.frame
         if !force, target.height >= placement.maxHeight - 1 { return }
 
+        hostingView.layoutSubtreeIfNeeded()
         let frame = placement.frame(for: fittingSize(of: hostingView, placement: placement))
         guard abs(target.width - frame.width) > 1 || abs(target.height - frame.height) > 1
             || abs(target.minY - frame.minY) > 1 else { return }
         targetFrame = frame
+        lastResizeTime = CFAbsoluteTimeGetCurrent()
         PanelTooltipController.shared.dismissAll()
         // Glide, even mid-present: the animation retargets instead of waiting.
         PanelChromeMotion.resize(panel: panel, to: frame)
     }
 
     func close() {
+        cancelPendingRefit()
         removeOutsideClickMonitor()
         PanelTooltipController.shared.dismissAll()
         guard let panel, !isClosingProgrammatically else { return }
@@ -204,6 +276,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         let wasClosingProgrammatically = isClosingProgrammatically
         isClosingProgrammatically = false
+        cancelPendingRefit()
         removeOutsideClickMonitor()
         PanelTooltipController.shared.dismissAll()
         panel = nil
@@ -225,7 +298,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     func windowDidMove(_ notification: Notification) {
         guard isUserMoving, let panel, let placement else { return }
         isUserMoving = false
-        self.placement = placement.moved(to: panel.frame, preferredMaxHeight: maxHeight)
+        self.placement = placement.moved(
+            to: panel.frame,
+            preferredMaxHeight: preferredMaxHeight(for: placement.visibleFrame)
+        )
         targetFrame = panel.frame
     }
 

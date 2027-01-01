@@ -34,6 +34,19 @@ struct MarkdownTextView: NSViewRepresentable {
         let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         nsView.setMarkdown(trimmed, fontSize: fontSize)
     }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SelectableMarkdownTextView, context: Context) -> CGSize? {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        nsView.setMarkdown(trimmed, fontSize: fontSize)
+
+        if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
+            return CGSize(width: proposedWidth, height: nsView.measuredHeight(forWidth: proposedWidth))
+        }
+        if nsView.bounds.width > 1 {
+            return CGSize(width: nsView.bounds.width, height: nsView.measuredHeight(forWidth: nsView.bounds.width))
+        }
+        return nil
+    }
 }
 
 private extension NSAttributedString.Key {
@@ -57,6 +70,26 @@ final class SelectableMarkdownTextView: NSTextView {
         let usedRect = layoutManager.usedRect(for: textContainer)
         let height = ceil(usedRect.height + textContainerInset.height * 2)
         return NSSize(width: NSView.noIntrinsicMetric, height: max(0, height))
+    }
+
+    /// Computes the exact rendered height for a proposed width without corrupting
+    /// the live container's wrapping when SwiftUI probes candidate widths.
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let layoutManager, let textContainer else { return 0 }
+        let effectiveWidth = max(1, width)
+        let previousSize = textContainer.containerSize
+        let needsResize = abs(previousSize.width - effectiveWidth) > 0.5
+            || previousSize.height != .greatestFiniteMagnitude
+        if needsResize {
+            textContainer.containerSize = NSSize(width: effectiveWidth, height: .greatestFiniteMagnitude)
+        }
+        layoutManager.ensureLayout(for: textContainer)
+        let usedRect = layoutManager.usedRect(for: textContainer)
+        if needsResize && bounds.width > 1 {
+            textContainer.containerSize = previousSize
+            layoutManager.ensureLayout(for: textContainer)
+        }
+        return ceil(max(0, usedRect.height + textContainerInset.height * 2))
     }
 
     override func setFrameSize(_ newSize: NSSize) {
