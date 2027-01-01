@@ -809,12 +809,64 @@ public enum StateMachineSelfTests {
         }
         expect(!hasUnsafeLink, "javascript: links must not be clickable")
 
-        // 4. Plain-text clipboard export keeps blank-line paragraph breaks between prose blocks.
+        // 4. Plain-text & HTML clipboard export preserve paragraph breaks, lists, and blockquotes.
         let plainCopied = MarkdownRenderer.pasteboardPlainText("第一段。\n第二段。\n\n- 项一\n- 项二")
         expect(
             plainCopied == "第一段。\n\n第二段。\n\n• 项一\n• 项二",
             "plain pasteboard export preserves paragraph blank lines and tight lists, got: \(plainCopied.debugDescription)"
         )
+
+        let quoteMarkdown = "预测内容 [@matt](https://x.com/matt)。\n\n> 引用第一段。\n>\n> 引用第二段。"
+        let plainQuoteCopied = MarkdownRenderer.pasteboardPlainText(quoteMarkdown)
+        expect(
+            plainQuoteCopied == "预测内容 @matt。\n\n> 引用第一段。\n>\n> 引用第二段。",
+            "plain pasteboard export must preserve blockquote `> ` prefixes, got: \(plainQuoteCopied.debugDescription)"
+        )
+
+        let htmlQuoteCopied = MarkdownRenderer.pasteboardHTML(quoteMarkdown)
+        expect(
+            htmlQuoteCopied.contains("<blockquote") && htmlQuoteCopied.contains("border-left:")
+                && htmlQuoteCopied.contains("<p>引用第一段。</p><p>引用第二段。</p></blockquote>")
+                && htmlQuoteCopied.contains("<a href=\"https://x.com/matt\">@matt</a>"),
+            "HTML pasteboard export must emit semantic blockquote and links, got: \(htmlQuoteCopied.debugDescription)"
+        )
+
+        let copyBoard = NSPasteboard.withUniqueName()
+        defer { copyBoard.releaseGlobally() }
+        MarkdownRenderer.writeToPasteboard(quoteMarkdown, fontSize: 15, pasteboard: copyBoard)
+        expect(
+            copyBoard.string(forType: .string)?.contains("> 引用第一段。") == true,
+            "writeToPasteboard must include `> ` in plain text"
+        )
+        let copiedHTML = copyBoard.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        expect(
+            copiedHTML.contains("<blockquote") && copiedHTML.contains("引用第一段。"),
+            "writeToPasteboard must include semantic HTML blockquote, got: \(copiedHTML.debugDescription)"
+        )
+        expect(
+            copyBoard.data(forType: .rtf) != nil,
+            "writeToPasteboard must include RTF data"
+        )
+
+        // Partial selection copy from NSTextView also preserves blockquotes in plain text and HTML.
+        let renderedForPartial = MarkdownRenderer.renderNSAttributedString(quoteMarkdown, fontSize: 15)
+        let renderedNS = renderedForPartial.string as NSString
+        let quoteRange = renderedNS.range(of: "引用第一段。\n引用第二段。")
+        expect(quoteRange.location != NSNotFound, "rendered text must contain blockquote paragraphs")
+        if quoteRange.location != NSNotFound {
+            let slice = renderedForPartial.attributedSubstring(from: quoteRange)
+            MarkdownRenderer.writeSelectionToPasteboard(slice, pasteboard: copyBoard)
+            let partialPlain = copyBoard.string(forType: .string) ?? ""
+            let partialHTML = copyBoard.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            expect(
+                partialPlain == "> 引用第一段。\n> 引用第二段。",
+                "partial selection plain copy must keep `> ` prefixes, got: \(partialPlain.debugDescription)"
+            )
+            expect(
+                partialHTML.contains("<blockquote") && partialHTML.contains("<p>引用第一段。</p><p>引用第二段。</p></blockquote>"),
+                "partial selection HTML copy must wrap quote lines in <blockquote>, got: \(partialHTML.debugDescription)"
+            )
+        }
 
         // 4b. Typography invariants: uniform size-adaptive line height, asymmetric heading
         // proximity (wider above than below), hanging-indent lists, blockquote indent,

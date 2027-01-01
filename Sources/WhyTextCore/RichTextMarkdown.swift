@@ -1125,11 +1125,13 @@ public enum RichSelectionMatcher {
         let mdNewlines = cleanMarkdown.filter { $0 == "\n" }.count
 
         let plainHasMoreParagraphs = plainBlanks > mdBlanks
+        let plainHasBlockquotes = hasBlockquoteLine(in: cleanPlain) && !hasBlockquoteLine(in: cleanMarkdown)
+        let plainHasMoreLineBreaks = plainBlanks == mdBlanks && plainNewlines > mdNewlines
         let htmlHasSpuriousLineBreaks = plainBlanks == mdBlanks
             && mdNewlines > plainNewlines
             && !cleanMarkdown.contains("`")
 
-        guard plainHasMoreParagraphs || htmlHasSpuriousLineBreaks else {
+        guard plainHasMoreParagraphs || plainHasBlockquotes || plainHasMoreLineBreaks || htmlHasSpuriousLineBreaks else {
             return cleanMarkdown
         }
 

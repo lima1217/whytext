@@ -210,7 +210,7 @@ struct UnifiedTranslationRequest {
         return candidate
     }
 
-    private static let structureHint = "保持原文段落结构（1:1 段落与列表对齐）：按原分段与列表项逐一对应输出，段间以空行分隔，保留原有段落边界与 Markdown 列表标记（如 `- `、`1. `）。"
+    private static let structureHint = "保持原文段落结构（1:1 段落与列表对齐）：按原分段与列表项逐一对应输出，段间以空行分隔，保留原有段落边界、Markdown 列表标记（如 `- `、`1. `）与引用标记（`> `）。"
     private static let linkPreservationHint = "保留原文中的 Markdown 行内链接 `[锚文本](URL)`：仅译锚文本并自然融入译文语法，原样保留目标 URL。"
 }
 

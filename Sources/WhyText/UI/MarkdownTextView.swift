@@ -199,6 +199,30 @@ final class SelectableMarkdownTextView: NSTextView {
         invalidateIntrinsicContentSize()
         needsDisplay = true
     }
+
+    override func copy(_ sender: Any?) {
+        guard let textStorage, textStorage.length > 0 else {
+            super.copy(sender)
+            return
+        }
+
+        let range = selectedRange()
+        guard range.location != NSNotFound, range.length > 0 else {
+            super.copy(sender)
+            return
+        }
+
+        if selectedRanges.count == 1,
+           range.location == 0,
+           range.length == textStorage.length,
+           !lastRenderedMarkdown.isEmpty {
+            MarkdownRenderer.writeToPasteboard(lastRenderedMarkdown, fontSize: lastRenderedFontSize)
+            return
+        }
+
+        let slice = textStorage.attributedSubstring(from: range)
+        MarkdownRenderer.writeSelectionToPasteboard(slice)
+    }
 }
 
 enum MarkdownRenderer {
@@ -247,9 +271,9 @@ enum MarkdownRenderer {
         renderNSAttributedString(markdown, fontSize: fontSize, colorMode: .pasteboard)
     }
 
-    /// Plain text for clipboard export: keeps `\n\n` paragraph breaks between blocks
-    /// (and single `\n` between tight list items) so pasting into plain-text apps never
-    /// merges paragraphs.
+    /// Plain text for clipboard export: keeps `\n\n` paragraph breaks between blocks,
+    /// single `\n` between tight list items, and `> ` prefixes for blockquotes so pasting
+    /// into plain-text or Markdown apps preserves document structure.
     static func pasteboardPlainText(_ markdown: String) -> String {
         let normalizedText = CJKLatinSpacer.apply(
             toPlainText: MarkdownDisplayNormalizer.normalizeForDisplay(markdown)
@@ -260,6 +284,126 @@ enum MarkdownRenderer {
             return normalizedText
         }
         return materializePlainText(attributed)
+    }
+
+    /// Clean semantic UTF-8 HTML for clipboard export so rich-text apps (Notes, Notion,
+    /// Craft, Feishu, Word, Mail, etc.) preserve native blockquotes, lists, code, and links.
+    static func pasteboardHTML(_ markdown: String) -> String {
+        let normalizedText = CJKLatinSpacer.apply(
+            toPlainText: MarkdownDisplayNormalizer.normalizeForDisplay(markdown)
+        )
+        guard !normalizedText.isEmpty else { return "" }
+
+        guard let attributed = parseMarkdown(normalizedText) else {
+            let escaped = escapeHTML(normalizedText).replacingOccurrences(of: "\n", with: "<br>")
+            return "<meta charset=\"utf-8\"><p>\(escaped)</p>"
+        }
+        return materializeHTML(attributed)
+    }
+
+    /// Writes semantic HTML, RTF, and structured plain text onto `pasteboard`.
+    static func writeToPasteboard(
+        _ markdown: String,
+        fontSize: CGFloat,
+        pasteboard: NSPasteboard = .general
+    ) {
+        let attributed = pasteboardAttributedString(markdown, fontSize: fontSize)
+        let range = NSRange(location: 0, length: attributed.length)
+        let plainText = pasteboardPlainText(markdown)
+        let html = pasteboardHTML(markdown)
+
+        let item = NSPasteboardItem()
+        item.setString(plainText.isEmpty ? attributed.string : plainText, forType: .string)
+
+        if !html.isEmpty, let htmlData = html.data(using: .utf8) {
+            item.setData(htmlData, forType: .html)
+        }
+
+        if let rtf = try? attributed.data(
+            from: range,
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        ) {
+            item.setData(rtf, forType: .rtf)
+        }
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
+
+    /// Writes a partial `NSTextView` selection onto `pasteboard`, preserving blockquotes
+    /// in both plain text (`> `) and HTML (`<blockquote>`) alongside RTF.
+    static func writeSelectionToPasteboard(
+        _ selection: NSAttributedString,
+        pasteboard: NSPasteboard = .general
+    ) {
+        let nsString = selection.string as NSString
+        guard nsString.length > 0 else { return }
+
+        var plainLines: [String] = []
+        var htmlParts: [String] = []
+        var inBlockquote = false
+
+        var cursor = 0
+        while cursor < nsString.length {
+            let lineRange = nsString.lineRange(for: NSRange(location: cursor, length: 0))
+            var contentEnd = NSMaxRange(lineRange)
+            while contentEnd > lineRange.location {
+                let ch = nsString.character(at: contentEnd - 1)
+                if ch == 0x0A || ch == 0x0D {
+                    contentEnd -= 1
+                } else {
+                    break
+                }
+            }
+            let contentRange = NSRange(location: lineRange.location, length: contentEnd - lineRange.location)
+            let isQuote = contentRange.length > 0
+                && (selection.attribute(.whyTextBlockquote, at: contentRange.location, effectiveRange: nil) as? Bool) == true
+            let lineText = nsString.substring(with: contentRange)
+
+            plainLines.append(isQuote ? "> \(lineText)" : lineText)
+
+            if isQuote && !inBlockquote {
+                htmlParts.append(blockquoteOpenTag)
+                inBlockquote = true
+            } else if !isQuote && inBlockquote {
+                htmlParts.append("</blockquote>")
+                inBlockquote = false
+            }
+
+            let lineHTML = htmlForAttributedRange(selection, range: contentRange)
+            htmlParts.append("<p>\(lineHTML)</p>")
+
+            cursor = NSMaxRange(lineRange)
+        }
+
+        if inBlockquote {
+            htmlParts.append("</blockquote>")
+        }
+
+        let plainText = plainLines.joined(separator: "\n")
+        let html = "<meta charset=\"utf-8\">" + htmlParts.joined()
+
+        let sanitized = NSMutableAttributedString(attributedString: selection)
+        let fullRange = NSRange(location: 0, length: sanitized.length)
+        sanitized.removeAttribute(.whyTextBlockquote, range: fullRange)
+        sanitized.removeAttribute(.whyTextCodeBlock, range: fullRange)
+        sanitized.removeAttribute(.whyTextInlineCode, range: fullRange)
+        sanitized.removeAttribute(.baselineOffset, range: fullRange)
+
+        let item = NSPasteboardItem()
+        item.setString(plainText, forType: .string)
+        if let htmlData = html.data(using: .utf8) {
+            item.setData(htmlData, forType: .html)
+        }
+        if let rtf = try? sanitized.data(
+            from: fullRange,
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        ) {
+            item.setData(rtf, forType: .rtf)
+        }
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
     }
 
     private static func renderNSAttributedString(
@@ -541,44 +685,228 @@ enum MarkdownRenderer {
     }
 
     private static func materializePlainText(_ attributed: AttributedString) -> String {
+        let blocks = collectBlocks(from: attributed)
+        guard !blocks.isEmpty else { return "" }
+
         var result = ""
-        var previousBlock: BlockContext?
-        var previousListItemID: Int?
-        var didEmitListPrefixForItem = false
-
-        for run in attributed.runs {
-            let text = String(attributed[run.range].characters)
-            guard !text.isEmpty else { continue }
-
-            let presentationIntent = run[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self]
-            let block = blockContext(from: presentationIntent)
-
-            if let previousBlock, previousBlock.id != block.id {
-                let isAdjacentListItem = previousBlock.listItemID != nil
-                    && block.listItemID != nil
-                    && previousBlock.listItemID != block.listItemID
-                result.append(isAdjacentListItem ? "\n" : "\n\n")
+        for index in blocks.indices {
+            let block = blocks[index]
+            if index > 0 {
+                let previous = blocks[index - 1]
+                let isAdjacentListItem = previous.context.listItemID != nil
+                    && block.context.listItemID != nil
+                    && previous.context.listItemID != block.context.listItemID
+                let isAdjacentQuote = previous.context.isBlockQuote && block.context.isBlockQuote
+                if isAdjacentListItem {
+                    result.append("\n")
+                } else if isAdjacentQuote {
+                    let sharedDepth = min(previous.context.blockQuoteDepth, block.context.blockQuoteDepth)
+                    result.append("\n" + String(repeating: ">", count: sharedDepth) + "\n")
+                } else {
+                    result.append("\n\n")
+                }
             }
 
-            if let listItemID = block.listItemID {
-                if previousListItemID != listItemID {
-                    previousListItemID = listItemID
-                    didEmitListPrefixForItem = false
-                }
-                if !didEmitListPrefixForItem {
-                    result.append(listPrefix(for: block))
-                    didEmitListPrefixForItem = true
-                }
-            } else {
-                previousListItemID = nil
-                didEmitListPrefixForItem = false
+            let quotePrefix = block.context.isBlockQuote
+                ? String(repeating: "> ", count: block.context.blockQuoteDepth)
+                : ""
+            if !quotePrefix.isEmpty {
+                result.append(quotePrefix)
             }
-
-            result.append(text)
-            previousBlock = block
+            if block.context.listItemID != nil && !block.isListContinuation {
+                result.append(listPrefix(for: block.context))
+            }
+            for run in block.runs {
+                if quotePrefix.isEmpty {
+                    result.append(run.text)
+                } else {
+                    result.append(run.text.replacingOccurrences(of: "\n", with: "\n" + quotePrefix))
+                }
+            }
         }
 
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static let blockquoteOpenTag = "<blockquote style=\"margin:0.5em 0;padding-left:12px;border-left:3px solid #c7c3ba;color:#555;\">"
+
+    private static func materializeHTML(_ attributed: AttributedString) -> String {
+        let blocks = collectBlocks(from: attributed)
+        guard !blocks.isEmpty else { return "" }
+
+        var html = "<meta charset=\"utf-8\">"
+        var openQuoteDepth = 0
+        var openListTag: String?
+        var openListItemID: Int?
+
+        func closeList() {
+            if openListItemID != nil {
+                html.append("</li>")
+                openListItemID = nil
+            }
+            if let listTag = openListTag {
+                html.append("</\(listTag)>")
+                openListTag = nil
+            }
+        }
+
+        func adjustQuoteDepth(to targetDepth: Int) {
+            if openQuoteDepth != targetDepth {
+                closeList()
+            }
+            while openQuoteDepth > targetDepth {
+                html.append("</blockquote>")
+                openQuoteDepth -= 1
+            }
+            while openQuoteDepth < targetDepth {
+                html.append(blockquoteOpenTag)
+                openQuoteDepth += 1
+            }
+        }
+
+        for block in blocks {
+            adjustQuoteDepth(to: block.context.blockQuoteDepth)
+
+            if let listItemID = block.context.listItemID {
+                let desiredListTag = block.context.isOrderedList ? "ol" : "ul"
+                if openListTag != desiredListTag {
+                    closeList()
+                    html.append("<\(desiredListTag)>")
+                    openListTag = desiredListTag
+                }
+                if openListItemID != listItemID {
+                    if openListItemID != nil {
+                        html.append("</li>")
+                    }
+                    html.append("<li>")
+                    openListItemID = listItemID
+                } else {
+                    html.append("<br>")
+                }
+                html.append(renderHTMLRuns(block.runs, isCodeBlock: block.context.isCodeBlock))
+                continue
+            }
+
+            closeList()
+
+            if let level = block.context.headerLevel {
+                let tag = "h\(min(max(level, 1), 6))"
+                html.append("<\(tag)>\(renderHTMLRuns(block.runs, isCodeBlock: false))</\(tag)>")
+            } else if block.context.isCodeBlock {
+                let rawCode = block.runs.map(\.text).joined()
+                html.append("<pre><code>\(escapeHTML(rawCode))</code></pre>")
+            } else {
+                html.append("<p>\(renderHTMLRuns(block.runs, isCodeBlock: false))</p>")
+            }
+        }
+
+        closeList()
+        adjustQuoteDepth(to: 0)
+        return html
+    }
+
+    private static func renderHTMLRuns(_ runs: [TextRun], isCodeBlock: Bool) -> String {
+        var result = ""
+        for run in runs {
+            let isInlineCode = !isCodeBlock && isCode(run.inlineIntent)
+            var piece: String
+            if let link = run.link, MarkdownLinkUtils.isAllowedExternalURL(link) {
+                if (run.text.hasPrefix("http://") || run.text.hasPrefix("https://")),
+                   !MarkdownLinkUtils.bareExternalURLMatches(in: run.text).isEmpty {
+                    piece = htmlWithBareLinks(run.text)
+                } else {
+                    let href = escapeHTML(link.absoluteString)
+                    let label = escapeHTML(run.text).replacingOccurrences(of: "\n", with: "<br>")
+                    piece = "<a href=\"\(href)\">\(label)</a>"
+                }
+            } else if isInlineCode {
+                piece = "<code>\(escapeHTML(run.text))</code>"
+            } else {
+                piece = htmlWithBareLinks(run.text)
+            }
+
+            if !isInlineCode && !isCodeBlock {
+                if isStrikethrough(run.inlineIntent) {
+                    piece = "<del>\(piece)</del>"
+                }
+                if isEmphasis(run.inlineIntent) {
+                    piece = "<em>\(piece)</em>"
+                }
+                if isStrong(run.inlineIntent) {
+                    piece = "<strong>\(piece)</strong>"
+                }
+            }
+            result.append(piece)
+        }
+        return result
+    }
+
+    private static func htmlWithBareLinks(_ text: String) -> String {
+        let matches = MarkdownLinkUtils.bareExternalURLMatches(in: text)
+        guard !matches.isEmpty else {
+            return escapeHTML(text).replacingOccurrences(of: "\n", with: "<br>")
+        }
+
+        var result = ""
+        var cursor = text.startIndex
+        for match in matches {
+            if cursor < match.range.lowerBound {
+                let prefix = String(text[cursor..<match.range.lowerBound])
+                result.append(escapeHTML(prefix).replacingOccurrences(of: "\n", with: "<br>"))
+            }
+            let href = escapeHTML(match.url.absoluteString)
+            let label = escapeHTML(String(text[match.range]))
+            result.append("<a href=\"\(href)\">\(label)</a>")
+            cursor = match.range.upperBound
+        }
+        if cursor < text.endIndex {
+            let suffix = String(text[cursor...])
+            result.append(escapeHTML(suffix).replacingOccurrences(of: "\n", with: "<br>"))
+        }
+        return result
+    }
+
+    private static func htmlForAttributedRange(_ attributed: NSAttributedString, range: NSRange) -> String {
+        guard range.length > 0 else { return "" }
+        let nsString = attributed.string as NSString
+        var result = ""
+        attributed.enumerateAttributes(in: range, options: []) { attrs, subRange, _ in
+            let text = nsString.substring(with: subRange)
+            var piece = escapeHTML(text)
+            if let linkValue = attrs[.link] {
+                let url: URL? = (linkValue as? URL) ?? (linkValue as? String).flatMap(URL.init(string:))
+                if let url, MarkdownLinkUtils.isAllowedExternalURL(url) {
+                    piece = "<a href=\"\(escapeHTML(url.absoluteString))\">\(piece)</a>"
+                }
+            }
+            if (attrs[.whyTextInlineCode] as? Bool) == true {
+                piece = "<code>\(piece)</code>"
+            } else {
+                if let strike = attrs[.strikethroughStyle] as? Int, strike != 0 {
+                    piece = "<del>\(piece)</del>"
+                }
+                if let font = attrs[.font] as? NSFont {
+                    let traits = font.fontDescriptor.symbolicTraits
+                    // Italic: preserve the model's Markdown *emphasis* when exporting a selection to HTML.
+                    if traits.contains(.italic) {
+                        piece = "<em>\(piece)</em>"
+                    }
+                    if traits.contains(.bold) {
+                        piece = "<strong>\(piece)</strong>"
+                    }
+                }
+            }
+            result.append(piece)
+        }
+        return result
+    }
+
+    private static func escapeHTML(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     // MARK: - Colors
@@ -764,7 +1092,9 @@ enum MarkdownRenderer {
         var listOrdinal: Int?
         var isOrderedList: Bool
         var isCodeBlock: Bool
-        var isBlockQuote: Bool
+        var blockQuoteDepth: Int
+
+        var isBlockQuote: Bool { blockQuoteDepth > 0 }
     }
 
     private static func blockContext(from intent: PresentationIntent?) -> BlockContext {
@@ -776,7 +1106,7 @@ enum MarkdownRenderer {
                 listOrdinal: nil,
                 isOrderedList: false,
                 isCodeBlock: false,
-                isBlockQuote: false
+                blockQuoteDepth: 0
             )
         }
 
@@ -785,7 +1115,7 @@ enum MarkdownRenderer {
         var listOrdinal: Int?
         var isOrderedList = false
         var isCodeBlock = false
-        var isBlockQuote = false
+        var blockQuoteDepth = 0
         // `intent.components` is ordered innermost-first, so capture the innermost leaf
         // block identity once rather than letting outer containers (blockQuote/listItem)
         // overwrite it and merge sibling paragraphs.
@@ -811,7 +1141,7 @@ enum MarkdownRenderer {
             case .unorderedList:
                 isOrderedList = false
             case .blockQuote:
-                isBlockQuote = true
+                blockQuoteDepth += 1
             default:
                 continue
             }
@@ -826,7 +1156,7 @@ enum MarkdownRenderer {
             listOrdinal: listOrdinal,
             isOrderedList: isOrderedList,
             isCodeBlock: isCodeBlock,
-            isBlockQuote: isBlockQuote
+            blockQuoteDepth: blockQuoteDepth
         )
     }
 

@@ -407,27 +407,7 @@ final class AppModel: ObservableObject {
         guard !panelState.resultText.isEmpty else { return }
 
         let fontSize = CGFloat(settingsStore.translationFontSize)
-        let attributed = MarkdownRenderer.pasteboardAttributedString(
-            transcriptMarkdown,
-            fontSize: fontSize
-        )
-        let range = NSRange(location: 0, length: attributed.length)
-
-        // RTF + plain only: AppKit HTML pasteboard encoding is unreliable across apps.
-        let item = NSPasteboardItem()
-        let plainText = MarkdownRenderer.pasteboardPlainText(transcriptMarkdown)
-        item.setString(plainText.isEmpty ? attributed.string : plainText, forType: .string)
-
-        if let rtf = try? attributed.data(
-            from: range,
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
-        ) {
-            item.setData(rtf, forType: .rtf)
-        }
-
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.writeObjects([item])
+        MarkdownRenderer.writeToPasteboard(transcriptMarkdown, fontSize: fontSize)
     }
 
     /// `target` overrides the automatic direction for translations. Identical earlier

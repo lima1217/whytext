@@ -206,6 +206,19 @@ enum WhyTextCoreSmokeTests {
             "reconciling single-paragraph HTML removes spurious inline-div newlines, got: \(singleParaReconciled.debugDescription)"
         )
 
+        // Single-newline quote lines without blank lines must still recover from plainText
+        // when class-only HTML collapsed the line breaks before `>`.
+        let singleNewlineQuoteHTML = "<div><span>Prediction by </span><div class=\"r-xoduu5\"><a href=\"https://x.com/matt_is_nice\">@matt_is_nice</a></div><span> gets proved.\n> Metaculus predicted 2035.\n> Proved two days later.</span></div>"
+        let singleNewlineQuotePlain = "Prediction by @matt_is_nice gets proved.\n> Metaculus predicted 2035.\n> Proved two days later."
+        let singleNewlineQuoteReconciled = RichSelectionMatcher.reconcileWithPlainText(
+            markdown: HTMLToMarkdownConverter.convert(singleNewlineQuoteHTML),
+            plainText: singleNewlineQuotePlain
+        )
+        expect(
+            singleNewlineQuoteReconciled == "Prediction by [@matt_is_nice](https://x.com/matt_is_nice) gets proved.\n> Metaculus predicted 2035.\n> Proved two days later.",
+            "reconciling single-newline quote lines must recover line breaks before `>`, got: \(singleNewlineQuoteReconciled.debugDescription)"
+        )
+
         // HTML list with links must not be overwritten by plain text carrying extra blank lines.
         let linkedListMarkdown = "See [Docs](https://example.com/docs)\n\n- First rule\n- Second rule"
         let linkedListPlain = "See Docs\n\nFirst rule\n\nSecond rule"
