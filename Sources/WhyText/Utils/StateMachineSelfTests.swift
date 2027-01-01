@@ -1385,51 +1385,66 @@ public enum StateMachineSelfTests {
             readingMemory: ReadingMemoryStore(directory: tmp),
             panelController: controller
         )
-        let anchor = CGRect(x: 120, y: 120, width: 220, height: 24)
+        // Anchor in the lower half of the screen (~260pt below) to verify streaming
+        // does not get trapped against the bottom screen edge.
+        let screenHeight = NSScreen.screens.first?.frame.height ?? 900
+        let anchor = CGRect(x: 120, y: max(120, screenHeight - 280), width: 220, height: 24)
 
         func settle(_ duration: TimeInterval = 0.25) async {
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
         }
 
-        // Start in loading state.
+        // Simulate exact presentPanel -> run() -> token-by-token streaming -> finish sequence.
         model.panelState = PanelState()
+        model.panelState.phase = .choose
         model.panelState.selectedText = "Streaming layout verification."
         model.panelState.lastInputText = model.panelState.selectedText
         model.panelState.targetLanguage = .simplifiedChinese
-        model.panelState.phase = .result
-        model.panelState.isLoading = true
+        model.panelState.isLoading = false
 
         controller.show(
-            at: NSPoint(x: 120, y: 760),
+            at: NSPoint(x: 120, y: 280),
             selectionRect: anchor,
             titlebar: { FloatingPanelTitlebarView().environmentObject(model) },
             content: { FloatingPanelView().environmentObject(model) }
         )
-        await settle()
+        // Immediately transition to loading, matching AppModel.presentPanel + run().
+        model.panelState.phase = .result
+        model.panelState.isLoading = true
+        await settle(0.25)
 
-        // 1. Short first streamed partial.
-        model.panelState.resultText = "第一行流式译文。"
-        await settle()
-        let shortHeight = controller.currentFrame?.height ?? 0
+        // 1. Token-by-token streaming up to 5 paragraphs (~450pt tall).
+        let fullText = (1...5).map { idx in
+            "第 \(idx) 段流式翻译内容：随着模型持续输出更多句子与段落，结果浮窗应当平滑延长以完整展示所有文字。"
+        }.joined(separator: "\n\n")
+        var streamed = ""
+        var step = 0
+        var shortHeight: CGFloat = 0
+        for ch in fullText {
+            streamed.append(ch)
+            step += 1
+            if step == 1 || step % 20 == 0 || step == fullText.count {
+                model.panelState.resultText = streamed
+                controller.scheduleRefit(force: step == 1)
+                await settle(0.04)
+                if step == 1 {
+                    await settle(0.15)
+                    shortHeight = controller.currentFrame?.height ?? 0
+                }
+            }
+        }
+        await settle(0.25)
+        let mediumStreamingHeight = controller.currentFrame?.height ?? 0
         let maxHeight = controller.currentMaxHeight ?? 0
         expect(shortHeight > 80 && shortHeight < 300,
                "short streaming result should stay compact (got \(shortHeight))")
-        expect(maxHeight >= 500, "panel should have ample maxHeight below top anchor (got \(maxHeight))")
+        expect(mediumStreamingHeight > shortHeight + 120 && mediumStreamingHeight > 400,
+               "panel must keep growing past cramped below-selection room (short=\(shortHeight), medium=\(mediumStreamingHeight))")
 
-        // 2. Medium multi-paragraph streamed partial: panel should grow automatically via preference measurement.
-        let mediumText = (1...5).map { idx in
-            "第 \(idx) 段流式翻译内容：随着模型持续输出更多句子与段落，结果浮窗应当平滑延长以完整展示所有文字。"
-        }.joined(separator: "\n\n")
-        model.panelState.resultText = mediumText
-        await settle()
-        let mediumStreamingHeight = controller.currentFrame?.height ?? 0
-        expect(mediumStreamingHeight > shortHeight + 80,
-               "panel must grow substantially as streamed text grows (short=\(shortHeight), medium=\(mediumStreamingHeight))")
-
-        // 3. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit.
+        // 2. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit.
         model.panelState.isLoading = false
         controller.scheduleRefit(force: true)
-        await settle()
+        await settle(0.25)
         let mediumFinalHeight = controller.currentFrame?.height ?? 0
         let mediumFittingHeight = controller.currentFittingSize?.height ?? 0
         expect(mediumFinalHeight < mediumStreamingHeight,
@@ -1439,12 +1454,12 @@ public enum StateMachineSelfTests {
         expect(mediumFinalHeight <= maxHeight + 1,
                "final height must stay within maxHeight (final=\(mediumFinalHeight), max=\(maxHeight))")
 
-        // 4. Very long content: panel clamps cleanly at placement.maxHeight without overflowing.
+        // 3. Very long content: panel clamps cleanly at placement.maxHeight without overflowing.
         let hugeText = (1...30).map { idx in
             "第 \(idx) 段超长译文：当内容明显超出当前屏幕在生长方向上的可用高度时，结果浮窗应当停在最大高度上限并启用内部滚动，不裁切底部追问栏。"
         }.joined(separator: "\n\n")
         model.panelState.resultText = hugeText
-        await settle()
+        await settle(0.25)
         let clampedHeight = controller.currentFrame?.height ?? 0
         expect(abs(clampedHeight - maxHeight) <= 2,
                "overlong content must clamp cleanly to placement.maxHeight (clamped=\(clampedHeight), max=\(maxHeight))")

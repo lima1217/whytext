@@ -16,9 +16,26 @@ public struct PanelPlacement: Equatable, Sendable {
     public var fixedEdgeY: CGFloat
     /// The panel's preferred left edge (the selection's start).
     public var anchorX: CGFloat
-    /// Room on screen in the growth direction, capped at the preferred maximum.
+    /// Maximum height allowed on this screen, capped at the preferred maximum.
     public var maxHeight: CGFloat
     public var visibleFrame: CGRect
+    public var margin: CGFloat
+
+    public init(
+        growth: Growth,
+        fixedEdgeY: CGFloat,
+        anchorX: CGFloat,
+        maxHeight: CGFloat,
+        visibleFrame: CGRect,
+        margin: CGFloat = 8
+    ) {
+        self.growth = growth
+        self.fixedEdgeY = fixedEdgeY
+        self.anchorX = anchorX
+        self.maxHeight = maxHeight
+        self.visibleFrame = visibleFrame
+        self.margin = margin
+    }
 
     /// Below rather than above unless below is cramped: text reads downward, so what
     /// comes after the selection matters less than what led up to it.
@@ -33,27 +50,33 @@ public struct PanelPlacement: Equatable, Sendable {
         let below = anchor.minY - gap - (visibleFrame.minY + margin)
         let above = (visibleFrame.maxY - margin) - (anchor.maxY + gap)
         let x = anchor.minX
+        let screenMaxHeight = min(preferredMaxHeight, max(120, visibleFrame.height - 2 * margin))
 
         if below >= min(preferredMaxHeight, comfortableHeight) || (below >= above && below >= 120) {
             return PanelPlacement(growth: .down, fixedEdgeY: anchor.minY - gap, anchorX: x,
-                                  maxHeight: min(preferredMaxHeight, below), visibleFrame: visibleFrame)
+                                  maxHeight: screenMaxHeight, visibleFrame: visibleFrame, margin: margin)
         }
         if above >= 120 {
             return PanelPlacement(growth: .up, fixedEdgeY: anchor.maxY + gap, anchorX: x,
-                                  maxHeight: min(preferredMaxHeight, above), visibleFrame: visibleFrame)
+                                  maxHeight: screenMaxHeight, visibleFrame: visibleFrame, margin: margin)
         }
         // The selection fills the screen: no side is free, so hang from the top.
         return PanelPlacement(growth: .down, fixedEdgeY: visibleFrame.maxY - margin, anchorX: x,
-                              maxHeight: min(preferredMaxHeight, visibleFrame.height - 2 * margin),
-                              visibleFrame: visibleFrame)
+                              maxHeight: screenMaxHeight, visibleFrame: visibleFrame, margin: margin)
     }
 
     /// The panel frame for a content size; the height is capped at `maxHeight`.
+    /// Keeps `fixedEdgeY` anchored beside the selection while content fits on that side,
+    /// then slides within `visibleFrame` so long streamed results keep growing instead
+    /// of truncating prematurely against a cramped screen edge.
     public func frame(for size: CGSize) -> CGRect {
         let height = min(size.height, maxHeight)
         let width = min(size.width, visibleFrame.width)
         let x = min(max(anchorX, visibleFrame.minX), visibleFrame.maxX - width)
-        let y = growth == .down ? fixedEdgeY - height : fixedEdgeY
+        let rawY = growth == .down ? fixedEdgeY - height : fixedEdgeY
+        let minY = visibleFrame.minY + margin
+        let maxY = max(minY, visibleFrame.maxY - margin - height)
+        let y = min(max(rawY, minY), maxY)
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
@@ -62,13 +85,13 @@ public struct PanelPlacement: Equatable, Sendable {
     public func moved(to frame: CGRect, preferredMaxHeight: CGFloat, margin: CGFloat = 8) -> PanelPlacement {
         var placement = self
         placement.anchorX = frame.minX
+        placement.margin = margin
+        placement.maxHeight = min(preferredMaxHeight, max(frame.height, visibleFrame.height - 2 * margin))
         switch growth {
         case .down:
             placement.fixedEdgeY = frame.maxY
-            placement.maxHeight = min(preferredMaxHeight, max(frame.height, frame.maxY - (visibleFrame.minY + margin)))
         case .up:
             placement.fixedEdgeY = frame.minY
-            placement.maxHeight = min(preferredMaxHeight, max(frame.height, (visibleFrame.maxY - margin) - frame.minY))
         }
         return placement
     }

@@ -968,6 +968,9 @@ enum WhyTextCoreSmokeTests {
         let tall = below.frame(for: CGSize(width: 300, height: 400))
         expect(small.maxY == 492 && tall.maxY == 492, "growing keeps the top edge fixed")
         expect(tall.maxY <= word.minY && small.minX == 400, "never covers the selection; starts at its left edge")
+        let overflowBelow = below.frame(for: CGSize(width: 300, height: 540))
+        expect(overflowBelow.height == 540 && overflowBelow.minY == 8,
+               "when content exceeds below room, panel clamps bottom to margin and keeps growing up to maxHeight")
         expect(below.frame(for: CGSize(width: 300, height: 2000)).height == below.maxHeight, "height is capped by room on screen")
 
         let nearBottom = CGRect(x: 400, y: 100, width: 60, height: 18)

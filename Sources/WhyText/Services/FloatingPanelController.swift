@@ -31,7 +31,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let maxWidth: CGFloat = 640
     private let minWidth: CGFloat = 280
     private let minimumPreferredMaxHeight: CGFloat = 560
-    private let preferredScreenHeightFraction: CGFloat = 0.72
+    private let preferredScreenHeightFraction: CGFloat = 0.78
     private let minHeight: CGFloat = 60
     private let streamingResizeInterval: TimeInterval = 0.05
 
