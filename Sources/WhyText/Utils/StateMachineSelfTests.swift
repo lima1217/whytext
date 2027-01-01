@@ -1025,6 +1025,72 @@ public enum StateMachineSelfTests {
                 )
             }
         }
+
+        // 5. X/Twitter multi-paragraph tweet with inline-flex mention divs: both Chrome-style
+        //    inlined CSS and Firefox-style class-only HTML + plainText must preserve all 3
+        //    paragraphs and keep @mentions inline without spurious newlines.
+        let tweetURL = URL(string: "https://x.com/chenru_duan/status/2138813105027285353")
+        let tweetPlain = """
+        2027 will be the year of heuristic learning. inspired by @Trinkle23897's demo and @MilesCranmer's demo.
+
+        i used the dataset in @NatComputSci in 2022.
+
+        this has huge implication in science.
+        """
+        let expectedTweetMarkdown = """
+        2027 will be the year of heuristic learning. inspired by [@Trinkle23897](https://x.com/Trinkle23897)'s demo and [@MilesCranmer](https://x.com/MilesCranmer)'s demo.
+
+        i used the dataset in [@NatComputSci](https://x.com/NatComputSci) in 2022.
+
+        this has huge implication in science.
+        """
+
+        let chromeTweetHTML = """
+        <html><body><!--StartFragment--><div style="white-space: pre-wrap;"><span>2027 will be the year of heuristic learning. inspired by </span><div style="display: inline-flex;"><span><a href="/Trinkle23897">@Trinkle23897</a></span></div><span>&#39;s demo and </span><div style="display: inline-flex;"><span><a href="/MilesCranmer">@MilesCranmer</a></span></div><span>&#39;s demo.
+
+        i used the dataset in </span><div style="display: inline-flex;"><span><a href="/NatComputSci">@NatComputSci</a></span></div><span> in 2022.
+
+        this has huge implication in science.</span></div><!--EndFragment--></body></html>
+        """
+        pasteboard.clearContents()
+        pasteboard.setData(Data(chromeTweetHTML.utf8), forType: .html)
+        pasteboard.setString(tweetPlain, forType: .string)
+        let chromeExtracted = ClipboardSelectionFallbackService.readRichMarkdown(from: pasteboard, baseURL: tweetURL)
+        expect(
+            chromeExtracted == expectedTweetMarkdown,
+            "Chrome-style X tweet pasteboard must keep paragraphs and inline mention links, got: \(chromeExtracted?.debugDescription ?? "nil")"
+        )
+
+        let firefoxTweetHTML = """
+        <div class="r-1ttztb7"><span>2027 will be the year of heuristic learning. inspired by </span><div class="r-xoduu5"><span><a href="/Trinkle23897">@Trinkle23897</a></span></div><span>&#39;s demo and </span><div class="r-xoduu5"><span><a href="/MilesCranmer">@MilesCranmer</a></span></div><span>&#39;s demo.
+
+        i used the dataset in </span><div class="r-xoduu5"><span><a href="/NatComputSci">@NatComputSci</a></span></div><span> in 2022.
+
+        this has huge implication in science.</span></div>
+        """
+        pasteboard.clearContents()
+        pasteboard.setData(Data(firefoxTweetHTML.utf8), forType: .html)
+        pasteboard.setString(tweetPlain, forType: .string)
+        let firefoxExtracted = ClipboardSelectionFallbackService.readRichMarkdown(from: pasteboard, baseURL: tweetURL)
+        expect(
+            firefoxExtracted == expectedTweetMarkdown,
+            "Firefox-style X tweet pasteboard must reconcile paragraphs from plainText while keeping inline mention links, got: \(firefoxExtracted?.debugDescription ?? "nil")"
+        )
+
+        let tweetPrompt = UnifiedTranslationRequest(
+            model: "test-model",
+            sourceText: expectedTweetMarkdown,
+            sourceLanguage: "auto",
+            targetLanguage: "简体中文",
+            promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+            stream: false,
+            includeStructureHint: true
+        ).renderedMessages()
+        expect(
+            tweetPrompt.instructions?.contains("保持原文段落结构") == true
+                && tweetPrompt.instructions?.contains("保留原文中的 Markdown 行内链接") == true,
+            "multi-paragraph tweet with links must carry both paragraph-structure and link-preservation hints"
+        )
     }
 
     // MARK: - Non-activating hover & tooltip invariants

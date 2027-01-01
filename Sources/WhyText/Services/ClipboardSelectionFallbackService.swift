@@ -63,12 +63,8 @@ final class ClipboardSelectionFallbackService {
            let html = decodeHTML(htmlData) {
             let markdown = HTMLToMarkdownConverter.convert(html, baseURL: baseURL)
             if !markdown.isEmpty {
-                if MarkdownLinkUtils.containsMarkdownLinks(markdown) {
-                    return markdown
-                }
-                if let plainText,
-                   RichSelectionMatcher.shouldPreferRichCandidate(rich: plainText, over: markdown) {
-                    return plainText
+                if let plainText {
+                    return RichSelectionMatcher.reconcileWithPlainText(markdown: markdown, plainText: plainText)
                 }
                 return markdown
             }
@@ -78,12 +74,8 @@ final class ClipboardSelectionFallbackService {
            let attributed = NSAttributedString(rtf: rtfData, documentAttributes: nil) {
             let markdown = AttributedStringMarkdownConverter.convert(attributed, baseURL: baseURL)
             if !markdown.isEmpty {
-                if MarkdownLinkUtils.containsMarkdownLinks(markdown) {
-                    return markdown
-                }
-                if let plainText,
-                   RichSelectionMatcher.shouldPreferRichCandidate(rich: plainText, over: markdown) {
-                    return plainText
+                if let plainText {
+                    return RichSelectionMatcher.reconcileWithPlainText(markdown: markdown, plainText: plainText)
                 }
                 return markdown
             }

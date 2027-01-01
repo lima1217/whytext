@@ -134,6 +134,92 @@ enum WhyTextCoreSmokeTests {
             "list items with nested <p> stay tight Markdown list items"
         )
 
+        // CSS white-space: pre-wrap / pre-line preserves literal paragraph breaks inside spans,
+        // and display: inline-flex / inline-block divs do not inject spurious newlines around links (X/Twitter DOM).
+        let xTweetChromeHTML = """
+        <html><body><!--StartFragment--><div dir="ltr" lang="en" style="white-space: pre-wrap; color: rgb(15, 20, 25);"><span>2027 will be the year of heuristic learning. inspired by </span><div style="display: inline-flex;"><span><a href="/Trinkle23897">@Trinkle23897</a></span></div><span>&#39;s demo and </span><div style="display: inline-block;"><span><a href="/MilesCranmer">@MilesCranmer</a></span></div><span>&#39;s demo.
+
+        i used the dataset in </span><div style="display: inline-flex;"><span><a href="/NatComputSci">@NatComputSci</a></span></div><span> in 2022.
+
+        this has huge implication in science.</span></div><!--EndFragment--></body></html>
+        """
+        let xTweetConverted = HTMLToMarkdownConverter.convert(
+            xTweetChromeHTML,
+            baseURL: URL(string: "https://x.com/chenru_duan/status/2138813105027285353")
+        )
+        let xTweetExpected = """
+        2027 will be the year of heuristic learning. inspired by [@Trinkle23897](https://x.com/Trinkle23897)'s demo and [@MilesCranmer](https://x.com/MilesCranmer)'s demo.
+
+        i used the dataset in [@NatComputSci](https://x.com/NatComputSci) in 2022.
+
+        this has huge implication in science.
+        """
+        expect(
+            xTweetConverted == xTweetExpected,
+            "CSS white-space: pre-wrap and display: inline-flex divs must keep paragraphs and inline links, got: \(xTweetConverted.debugDescription)"
+        )
+
+        // white-space: pre-line preserves newlines while collapsing horizontal spaces; nested normal overrides back.
+        let preLineHTML = "<div style=\"white-space: pre-line;\">First   line.\n\nSecond\t\tline.<span style=\"white-space: normal;\">  folded\nspace</span></div>"
+        expect(
+            HTMLToMarkdownConverter.convert(preLineHTML) == "First line.\n\nSecond line. folded space",
+            "pre-line collapses horizontal runs while keeping newlines and honoring normal override, got: \(HTMLToMarkdownConverter.convert(preLineHTML).debugDescription)"
+        )
+
+        // Firefox / class-only HTML (without inlined CSS) reconciled with layout-aware plain text
+        // recovers paragraph breaks and removes spurious inline-div newlines while preserving Markdown links.
+        let xTweetFirefoxHTML = """
+        <div class="r-1ttztb7"><span>2027 will be the year of heuristic learning. inspired by </span><div class="r-xoduu5"><span><a href="/Trinkle23897">@Trinkle23897</a></span></div><span>&#39;s demo and </span><div class="r-xoduu5"><span><a href="/MilesCranmer">@MilesCranmer</a></span></div><span>&#39;s demo.
+
+        i used the dataset in </span><div class="r-xoduu5"><span><a href="/NatComputSci">@NatComputSci</a></span></div><span> in 2022.
+
+        this has huge implication in science.</span></div>
+        """
+        let xTweetFirefoxMarkdown = HTMLToMarkdownConverter.convert(
+            xTweetFirefoxHTML,
+            baseURL: URL(string: "https://x.com/chenru_duan/status/2138813105027285353")
+        )
+        let xTweetPlainText = """
+        2027 will be the year of heuristic learning. inspired by @Trinkle23897's demo and @MilesCranmer's demo.
+
+        i used the dataset in @NatComputSci in 2022.
+
+        this has huge implication in science.
+        """
+        let xTweetReconciled = RichSelectionMatcher.reconcileWithPlainText(
+            markdown: xTweetFirefoxMarkdown,
+            plainText: xTweetPlainText
+        )
+        expect(
+            xTweetReconciled == xTweetExpected,
+            "reconciling class-only HTML with plainText must recover paragraphs and keep links inline, got: \(xTweetReconciled.debugDescription)"
+        )
+
+        // Single-paragraph tweet with inline-div mentions also strips spurious newlines when reconciled.
+        let singleParaHTML = "<div><span>Inspired by </span><div class=\"r-xoduu5\"><a href=\"https://x.com/Trinkle23897\">@Trinkle23897</a></div><span> today.</span></div>"
+        let singleParaReconciled = RichSelectionMatcher.reconcileWithPlainText(
+            markdown: HTMLToMarkdownConverter.convert(singleParaHTML),
+            plainText: "Inspired by @Trinkle23897 today."
+        )
+        expect(
+            singleParaReconciled == "Inspired by [@Trinkle23897](https://x.com/Trinkle23897) today.",
+            "reconciling single-paragraph HTML removes spurious inline-div newlines, got: \(singleParaReconciled.debugDescription)"
+        )
+
+        // HTML list with links must not be overwritten by plain text carrying extra blank lines.
+        let linkedListMarkdown = "See [Docs](https://example.com/docs)\n\n- First rule\n- Second rule"
+        let linkedListPlain = "See Docs\n\nFirst rule\n\nSecond rule"
+        expect(
+            RichSelectionMatcher.reconcileWithPlainText(markdown: linkedListMarkdown, plainText: linkedListPlain) == linkedListMarkdown,
+            "reconcileWithPlainText must preserve Markdown lists over plain text blank lines"
+        )
+
+        // Unrelated plain text must never corrupt HTML Markdown.
+        expect(
+            RichSelectionMatcher.reconcileWithPlainText(markdown: xTweetFirefoxMarkdown, plainText: "Completely unrelated.\n\nOther text.") == xTweetFirefoxMarkdown,
+            "unrelated plainText must leave HTML Markdown untouched"
+        )
+
         // AttributedString converter merges contiguous runs with the same URL.
         let attributed = NSMutableAttributedString(string: "See Rust lang now.\u{2029}Next para.")
         let url = URL(string: "https://www.rust-lang.org")!

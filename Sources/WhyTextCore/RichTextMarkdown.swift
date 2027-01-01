@@ -157,6 +157,31 @@ public enum MarkdownLinkUtils {
         return range.lowerBound..<end
     }
 
+    struct ExtractedLink: Equatable {
+        var label: String
+        var formatted: String
+        var range: Range<String.Index>
+    }
+
+    static func extractMarkdownLinks(in text: String) -> [ExtractedLink] {
+        guard text.contains("](") else { return [] }
+        var links: [ExtractedLink] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            if let match = matchMarkdownLink(in: text, at: index) {
+                links.append(ExtractedLink(
+                    label: match.label,
+                    formatted: String(text[index..<match.end]),
+                    range: index..<match.end
+                ))
+                index = match.end
+            } else {
+                index = text.index(after: index)
+            }
+        }
+        return links
+    }
+
     private struct LinkMatch {
         var label: String
         var end: String.Index
@@ -256,6 +281,19 @@ public enum HTMLToMarkdownConverter {
         var buffer: String
     }
 
+    private enum WhiteSpaceMode {
+        case normal
+        case preLine
+        case preWrap
+    }
+
+    private struct ElementFrame {
+        var tagName: String
+        var whiteSpace: WhiteSpaceMode
+        var emitsLineBreak: Bool
+        var emitsParagraphBreak: Bool
+    }
+
     public static func convert(_ html: String, baseURL: URL? = nil) -> String {
         let fragment = extractFragment(from: html)
         guard !fragment.isEmpty else { return "" }
@@ -268,8 +306,13 @@ public enum HTMLToMarkdownConverter {
         var inlineCodeDepth = 0
         var listStack: [ListContext] = []
         var anchorStack: [AnchorContext] = []
+        var elementStack: [ElementFrame] = []
         var blockquoteDepth = 0
         var justEmittedListPrefix = false
+
+        func effectiveWhiteSpace() -> WhiteSpaceMode {
+            elementStack.last?.whiteSpace ?? .normal
+        }
 
         func appendRaw(_ piece: String) {
             guard !piece.isEmpty else { return }
@@ -342,6 +385,55 @@ public enum HTMLToMarkdownConverter {
                     .replacingOccurrences(of: "\r\n", with: "\n")
                     .replacingOccurrences(of: "\r", with: "\n")
                 appendRaw(normalized)
+                return
+            }
+
+            let wsMode = effectiveWhiteSpace()
+            if wsMode == .preWrap || wsMode == .preLine {
+                let normalized = decoded
+                    .replacingOccurrences(of: "\r\n", with: "\n")
+                    .replacingOccurrences(of: "\r", with: "\n")
+                var rendered = ""
+                rendered.reserveCapacity(normalized.count)
+                var lastWasSpace = currentTail().last == " " || currentTail().last == "\t"
+                var atLineStart = currentTail().isEmpty || currentTail().last == "\n"
+
+                for ch in normalized {
+                    if ch == "\n" {
+                        if wsMode == .preLine {
+                            while rendered.last == " " {
+                                rendered.removeLast()
+                            }
+                        }
+                        rendered.append("\n")
+                        lastWasSpace = false
+                        atLineStart = true
+                    } else if ch == "\u{00A0}" || ch == " " || ch == "\t" {
+                        if wsMode == .preWrap {
+                            if blockquoteDepth > 0, atLineStart {
+                                rendered.append("> ")
+                            }
+                            rendered.append(ch == "\t" ? "\t" : " ")
+                            lastWasSpace = true
+                            atLineStart = false
+                        } else {
+                            if !lastWasSpace && !atLineStart {
+                                rendered.append(" ")
+                                lastWasSpace = true
+                            }
+                        }
+                    } else {
+                        if blockquoteDepth > 0, atLineStart {
+                            rendered.append("> ")
+                        }
+                        rendered.append(ch)
+                        lastWasSpace = false
+                        atLineStart = false
+                    }
+                }
+
+                guard !rendered.isEmpty else { return }
+                appendRaw(rendered)
                 return
             }
 
@@ -424,6 +516,14 @@ public enum HTMLToMarkdownConverter {
                         }
                         guard ignoredDepth == 0 else { continue }
 
+                        let poppedFrame: ElementFrame?
+                        if let matchIdx = elementStack.lastIndex(where: { $0.tagName == parsed.name }) {
+                            poppedFrame = elementStack[matchIdx]
+                            elementStack.removeSubrange(matchIdx..<elementStack.count)
+                        } else {
+                            poppedFrame = nil
+                        }
+
                         switch parsed.name {
                         case "a":
                             if let anchor = anchorStack.popLast() {
@@ -458,7 +558,13 @@ public enum HTMLToMarkdownConverter {
                         case "td", "th":
                             appendRaw(" ")
                         default:
-                            if paragraphTags.contains(parsed.name) {
+                            if let frame = poppedFrame {
+                                if frame.emitsParagraphBreak {
+                                    ensureNewlines(listStack.isEmpty ? 2 : 1)
+                                } else if frame.emitsLineBreak {
+                                    ensureNewlines(1)
+                                }
+                            } else if paragraphTags.contains(parsed.name) {
                                 ensureNewlines(listStack.isEmpty ? 2 : 1)
                             } else if lineBlockTags.contains(parsed.name) {
                                 ensureNewlines(1)
@@ -472,6 +578,16 @@ public enum HTMLToMarkdownConverter {
                             continue
                         }
                         guard ignoredDepth == 0 else { continue }
+
+                        let styleDecls = parsed.attributes["style"]
+                            .map { parseStyleDeclarations(decodeEntities($0)) } ?? [:]
+                        let resolvedWhiteSpace = resolveWhiteSpaceMode(
+                            styleValue: styleDecls["white-space"],
+                            inherited: effectiveWhiteSpace()
+                        )
+                        let isInlineDisplay = isInlineDisplayValue(styleDecls["display"])
+                        var emitsParagraphBreak = false
+                        var emitsLineBreak = false
 
                         switch parsed.name {
                         case "br":
@@ -535,11 +651,24 @@ public enum HTMLToMarkdownConverter {
                                 blockquoteDepth += 1
                             }
                         default:
-                            if paragraphTags.contains(parsed.name) {
-                                ensureNewlines(listStack.isEmpty ? 2 : 1)
-                            } else if lineBlockTags.contains(parsed.name) {
-                                ensureNewlines(1)
+                            if !isInlineDisplay {
+                                if paragraphTags.contains(parsed.name) {
+                                    emitsParagraphBreak = true
+                                    ensureNewlines(listStack.isEmpty ? 2 : 1)
+                                } else if lineBlockTags.contains(parsed.name) {
+                                    emitsLineBreak = true
+                                    ensureNewlines(1)
+                                }
                             }
+                        }
+
+                        if !parsed.isSelfClosing {
+                            elementStack.append(ElementFrame(
+                                tagName: parsed.name,
+                                whiteSpace: resolvedWhiteSpace,
+                                emitsLineBreak: emitsLineBreak,
+                                emitsParagraphBreak: emitsParagraphBreak
+                            ))
                         }
                     }
                     continue
@@ -765,6 +894,50 @@ public enum HTMLToMarkdownConverter {
         }
     }
 
+    private static func parseStyleDeclarations(_ style: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for part in style.split(separator: ";") {
+            guard let colon = part.firstIndex(of: ":") else { continue }
+            let name = part[..<colon].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !name.isEmpty else { continue }
+            var value = part[part.index(after: colon)...]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if value.hasSuffix("!important") {
+                value = value.dropLast("!important".count)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !value.isEmpty {
+                result[name] = value
+            }
+        }
+        return result
+    }
+
+    private static func resolveWhiteSpaceMode(
+        styleValue: String?,
+        inherited: WhiteSpaceMode
+    ) -> WhiteSpaceMode {
+        guard let styleValue else { return inherited }
+        switch styleValue {
+        case "pre", "pre-wrap", "break-spaces":
+            return .preWrap
+        case "pre-line":
+            return .preLine
+        case "normal", "nowrap", "initial":
+            return .normal
+        default:
+            return inherited
+        }
+    }
+
+    private static func isInlineDisplayValue(_ styleValue: String?) -> Bool {
+        guard let styleValue else { return false }
+        return styleValue == "inline"
+            || styleValue.hasPrefix("inline-")
+            || styleValue == "contents"
+    }
+
     private static func cleanupMarkdown(_ raw: String) -> String {
         let lines = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -900,6 +1073,172 @@ public enum AttributedStringMarkdownConverter {
 /// only adopt the clipboard version when it represents the same selection and adds real
 /// structure (paragraph breaks or external links).
 public enum RichSelectionMatcher {
+    /// Reconciles HTML/RTF-converted Markdown with the pasteboard's layout-aware plain text.
+    /// When HTML lacks inlined CSS (`white-space: pre-wrap`, `display: inline-flex`), plain text
+    /// can carry the real paragraph breaks and inline flow while HTML carries the hyperlinks;
+    /// this projects the Markdown links onto `plainText` without losing lists or code blocks.
+    public static func reconcileWithPlainText(markdown: String, plainText: String) -> String {
+        let cleanMarkdown = AccessibilitySelectionHelpers.sanitizeSelectedText(markdown)
+        let cleanPlain = AccessibilitySelectionHelpers.sanitizeSelectedText(plainText)
+        guard !cleanMarkdown.isEmpty else { return cleanPlain }
+        guard !cleanPlain.isEmpty else { return cleanMarkdown }
+
+        guard matchesSameSelection(rich: cleanMarkdown, baseline: cleanPlain) else {
+            return cleanMarkdown
+        }
+
+        if !MarkdownLinkUtils.containsMarkdownLinks(cleanMarkdown) {
+            return shouldPreferRichCandidate(rich: cleanPlain, over: cleanMarkdown) ? cleanPlain : cleanMarkdown
+        }
+
+        // Preserve HTML Markdown when it carries block syntax that plain text lacks.
+        if cleanMarkdown.contains("```") || cleanMarkdown.contains("~~~") {
+            return cleanMarkdown
+        }
+        if countMarkdownListItems(in: cleanMarkdown) > countMarkdownListItems(in: cleanPlain) {
+            return cleanMarkdown
+        }
+        if hasBlockquoteLine(in: cleanMarkdown) && !hasBlockquoteLine(in: cleanPlain) {
+            return cleanMarkdown
+        }
+
+        let plainBlanks = countMatches(of: "\n\n", in: cleanPlain)
+        let mdBlanks = countMatches(of: "\n\n", in: cleanMarkdown)
+        let plainNewlines = cleanPlain.filter { $0 == "\n" }.count
+        let mdNewlines = cleanMarkdown.filter { $0 == "\n" }.count
+
+        let plainHasMoreParagraphs = plainBlanks > mdBlanks
+        let htmlHasSpuriousLineBreaks = plainBlanks == mdBlanks
+            && mdNewlines > plainNewlines
+            && !cleanMarkdown.contains("`")
+
+        guard plainHasMoreParagraphs || htmlHasSpuriousLineBreaks else {
+            return cleanMarkdown
+        }
+
+        return projectMarkdownLinks(from: cleanMarkdown, onto: cleanPlain) ?? cleanMarkdown
+    }
+
+    private static func projectMarkdownLinks(from markdown: String, onto plainText: String) -> String? {
+        let links = MarkdownLinkUtils.extractMarkdownLinks(in: markdown)
+        guard !links.isEmpty else { return nil }
+
+        // Record each link's non-whitespace scalar span in the link-stripped Markdown text.
+        struct LinkSpan {
+            var startOffset: Int
+            var endOffset: Int
+            var expectedScalars: [UnicodeScalar]
+            var formatted: String
+        }
+
+        var linkSpans: [LinkSpan] = []
+        linkSpans.reserveCapacity(links.count)
+
+        var mdScalarCount = 0
+        var cursor = markdown.startIndex
+        for link in links {
+            if cursor < link.range.lowerBound {
+                mdScalarCount += normalizedNonWhitespaceScalars(in: markdown[cursor..<link.range.lowerBound]).count
+            }
+            let labelScalars = normalizedNonWhitespaceScalars(in: link.label[...])
+            guard !labelScalars.isEmpty else { return nil }
+            let startOffset = mdScalarCount
+            mdScalarCount += labelScalars.count
+            linkSpans.append(LinkSpan(
+                startOffset: startOffset,
+                endOffset: mdScalarCount,
+                expectedScalars: labelScalars,
+                formatted: link.formatted
+            ))
+            cursor = link.range.upperBound
+        }
+        if cursor < markdown.endIndex {
+            mdScalarCount += normalizedNonWhitespaceScalars(in: markdown[cursor..<markdown.endIndex]).count
+        }
+
+        // Index normalized non-whitespace scalars in `plainText` back to String indices.
+        struct PlainScalarPos {
+            var scalar: UnicodeScalar
+            var start: String.Index
+            var end: String.Index
+        }
+
+        var plainPositions: [PlainScalarPos] = []
+        plainPositions.reserveCapacity(mdScalarCount)
+        var plainIndex = plainText.startIndex
+        while plainIndex < plainText.endIndex {
+            let nextIndex = plainText.unicodeScalars.index(after: plainIndex)
+            let scalar = plainText.unicodeScalars[plainIndex]
+            if let normalized = normalizedNonWhitespaceScalar(scalar) {
+                plainPositions.append(PlainScalarPos(scalar: normalized, start: plainIndex, end: nextIndex))
+            }
+            plainIndex = nextIndex
+        }
+
+        guard plainPositions.count == mdScalarCount else { return nil }
+
+        // Verify every link span matches identically and does not cross a newline.
+        var replacements: [(range: Range<String.Index>, formatted: String)] = []
+        replacements.reserveCapacity(linkSpans.count)
+        for span in linkSpans {
+            guard span.startOffset >= 0, span.endOffset <= plainPositions.count, span.startOffset < span.endOffset else {
+                return nil
+            }
+            for i in 0..<span.expectedScalars.count {
+                if plainPositions[span.startOffset + i].scalar != span.expectedScalars[i] {
+                    return nil
+                }
+            }
+            let startIdx = plainPositions[span.startOffset].start
+            let endIdx = plainPositions[span.endOffset - 1].end
+            if plainText[startIdx..<endIdx].contains("\n") {
+                return nil
+            }
+            replacements.append((range: startIdx..<endIdx, formatted: span.formatted))
+        }
+
+        var output = ""
+        output.reserveCapacity(plainText.count + links.count * 32)
+        var emitCursor = plainText.startIndex
+        for replacement in replacements {
+            guard replacement.range.lowerBound >= emitCursor else { return nil }
+            output.append(contentsOf: plainText[emitCursor..<replacement.range.lowerBound])
+            output.append(replacement.formatted)
+            emitCursor = replacement.range.upperBound
+        }
+        output.append(contentsOf: plainText[emitCursor..<plainText.endIndex])
+        return output
+    }
+
+    private static func normalizedNonWhitespaceScalars(in slice: Substring) -> [UnicodeScalar] {
+        var result: [UnicodeScalar] = []
+        for scalar in slice.unicodeScalars {
+            if let normalized = normalizedNonWhitespaceScalar(scalar) {
+                result.append(normalized)
+            }
+        }
+        return result
+    }
+
+    private static func normalizedNonWhitespaceScalar(_ scalar: UnicodeScalar) -> UnicodeScalar? {
+        if CharacterSet.whitespacesAndNewlines.contains(scalar) { return nil }
+        if scalar == "\u{200B}" || scalar == "\u{FEFF}" { return nil }
+        if scalar == "\u{2018}" || scalar == "\u{2019}" { return "'" }
+        if scalar == "\u{201C}" || scalar == "\u{201D}" { return "\"" }
+        return scalar
+    }
+
+    private static func hasBlockquoteLine(in text: String) -> Bool {
+        var found = false
+        text.enumerateLines { line, stop in
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix(">") {
+                found = true
+                stop = true
+            }
+        }
+        return found
+    }
+
     public static func shouldPreferRichCandidate(rich: String, over baseline: String) -> Bool {
         let cleanRich = AccessibilitySelectionHelpers.sanitizeSelectedText(rich)
         let cleanBaseline = AccessibilitySelectionHelpers.sanitizeSelectedText(baseline)

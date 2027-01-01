@@ -88,12 +88,17 @@ final class SelectionReader {
             return selection
         }
 
-        guard RichSelectionMatcher.shouldPreferRichCandidate(rich: richText, over: selection.text) else {
+        let reconciled = RichSelectionMatcher.reconcileWithPlainText(
+            markdown: richText,
+            plainText: selection.text
+        )
+
+        guard RichSelectionMatcher.shouldPreferRichCandidate(rich: reconciled, over: selection.text) else {
             return selection
         }
 
         var upgraded = selection
-        upgraded.text = richText
+        upgraded.text = reconciled
         upgraded.didReadFromClipboard = true
         return upgraded
     }
