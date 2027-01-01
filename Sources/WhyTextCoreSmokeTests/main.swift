@@ -249,6 +249,45 @@ enum WhyTextCoreSmokeTests {
             "CSS Text 4 white-space-collapse: preserve-breaks preserves paragraph breaks"
         )
 
+        let singleNewlineProseEqualCountHTML = "<div><span>Line one with </span><div class=\"r-xoduu5\"><a href=\"https://x.com/alice\">@alice</a></div><span>.\nLine two.\nLine three.</span></div>"
+        let singleNewlineProseEqualCountPlain = "Line one with @alice.\nLine two.\nLine three."
+        let predictionsQuoteTweetHTML = """
+        <div class="r-1ttztb7"><span>Top 5 hits and misses.
+
+        Hits
+
+        </span><div class="r-xoduu5"><a href="/matt_is_nice">@matt_is_nice</a></div><span> bet </span><div class="r-xoduu5"><a href="/littmath">@littmath</a></div><span> $200.
+        > Metaculus predicted 2035.
+        > Proved two days later.
+
+        </span><div class="r-xoduu5"><a href="/DarioAmodei">@DarioAmodei</a></div><span>: AI writes all code.
+        > By Apr 2026, 75% of Google's new code written by AI.</span></div>
+        """
+        let predictionsQuoteTweetPlain = """
+        Top 5 hits and misses.
+
+        Hits
+
+        @matt_is_nice bet @littmath $200.
+        > Metaculus predicted 2035.
+        > Proved two days later.
+
+        @DarioAmodei: AI writes all code.
+        > By Apr 2026, 75% of Google's new code written by AI.
+        """
+        let predictionsQuoteTweetExpected = """
+        Top 5 hits and misses.
+
+        Hits
+
+        [@matt_is_nice](https://x.com/matt_is_nice) bet [@littmath](https://x.com/littmath) $200.
+        > Metaculus predicted 2035.
+        > Proved two days later.
+
+        [@DarioAmodei](https://x.com/DarioAmodei): AI writes all code.
+        > By Apr 2026, 75% of Google's new code written by AI.
+        """
+
         let reconciliationFixtures: [(name: String, html: String, baseURL: URL?, plain: String, expected: String)] = [
             (
                 "x-chrome-inlined-css",
@@ -270,6 +309,27 @@ enum WhyTextCoreSmokeTests {
                 nil,
                 emojiTweetPlain,
                 emojiTweetExpected
+            ),
+            (
+                "x-single-newline-quote-equal-count",
+                singleNewlineQuoteHTML,
+                nil,
+                singleNewlineQuotePlain,
+                "Prediction by [@matt_is_nice](https://x.com/matt_is_nice) gets proved.\n> Metaculus predicted 2035.\n> Proved two days later."
+            ),
+            (
+                "x-single-newline-prose-equal-count",
+                singleNewlineProseEqualCountHTML,
+                nil,
+                singleNewlineProseEqualCountPlain,
+                "Line one with [@alice](https://x.com/alice).\nLine two.\nLine three."
+            ),
+            (
+                "x-multi-para-quote-and-mentions",
+                predictionsQuoteTweetHTML,
+                URL(string: "https://x.com/example/status/1"),
+                predictionsQuoteTweetPlain,
+                predictionsQuoteTweetExpected
             ),
             (
                 "single-para-inline-div",

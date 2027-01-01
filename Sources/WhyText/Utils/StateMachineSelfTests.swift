@@ -848,24 +848,104 @@ public enum StateMachineSelfTests {
             "writeToPasteboard must include RTF data"
         )
 
-        // Partial selection copy from NSTextView also preserves blockquotes in plain text and HTML.
+        // Full pasteboard export contract: headings, inline formatting, safe vs unsafe links,
+        // lists, nested blockquotes, and fenced code blocks must stay consistent across
+        // plain text, semantic HTML (round-trippable via HTMLToMarkdownConverter), and RTF.
+        let fullExportMarkdown = """
+        ## 汇总标题
+
+        正文包含 **粗体**、*斜体*、~~删除线~~、`inline_code`、[安全链接](https://example.com/a) 和 [危险链接](javascript:alert(1))。
+
+        - 无序一
+        - 无序二
+
+        1. 有序一
+        2. 有序二
+
+        > 一级引用第一段
+        >
+        > 一级引用第二段
+        >
+        > > 二级嵌套引用
+
+        ```swift
+        let x = 1 < 2
+        ```
+        """
+        MarkdownRenderer.writeToPasteboard(fullExportMarkdown, fontSize: 15, pasteboard: copyBoard)
+        let fullPlain = copyBoard.string(forType: .string) ?? ""
+        let fullHTML = copyBoard.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let fullRTF = copyBoard.data(forType: .rtf)
+
+        expect(
+            fullPlain.contains("汇总标题")
+                && fullPlain.contains("• 无序一\n• 无序二")
+                && fullPlain.contains("1. 有序一\n2. 有序二")
+                && fullPlain.contains("> 一级引用第一段\n>\n> 一级引用第二段")
+                && fullPlain.contains("> > 二级嵌套引用")
+                && fullPlain.contains("let x = 1 < 2"),
+            "full plain export must keep headings, lists, nested blockquotes, and code, got: \(fullPlain.debugDescription)"
+        )
+        expect(
+            fullHTML.hasPrefix("<meta charset=\"utf-8\">")
+                && fullHTML.contains("<h2>汇总标题</h2>")
+                && fullHTML.contains("<strong>粗体</strong>")
+                && fullHTML.contains("<em>斜体</em>")
+                && fullHTML.contains("<del>删除线</del>")
+                && fullHTML.contains("<code>inline_code</code>")
+                && fullHTML.contains("<a href=\"https://example.com/a\">安全链接</a>")
+                && !fullHTML.contains("javascript:")
+                && fullHTML.contains("<ul><li>无序一</li><li>无序二</li></ul>")
+                && fullHTML.contains("<ol><li>有序一</li><li>有序二</li></ol>")
+                && fullHTML.contains("<blockquote")
+                && fullHTML.contains("<pre><code>let x = 1 &lt; 2"),
+            "full HTML export must preserve semantic structures and sanitize unsafe URLs, got: \(fullHTML.debugDescription)"
+        )
+        expect(fullRTF != nil && !(fullRTF?.isEmpty ?? true), "full export must include RTF data")
+
+        let roundTrippedMarkdown = HTMLToMarkdownConverter.convert(fullHTML)
+        expect(
+            roundTrippedMarkdown.contains("> 一级引用第一段")
+                && roundTrippedMarkdown.contains("- 无序一")
+                && roundTrippedMarkdown.contains("1. 有序一")
+                && roundTrippedMarkdown.contains("[安全链接](https://example.com/a)")
+                && roundTrippedMarkdown.contains("```"),
+            "HTML pasteboard export must round-trip blockquotes, lists, links, and code blocks, got: \(roundTrippedMarkdown.debugDescription)"
+        )
+
+        // Mixed prose + blockquote partial selection from NSTextView must preserve `> ` only
+        // on quoted lines and strip private `.whyText*` attributes from exported RTF.
         let renderedForPartial = MarkdownRenderer.renderNSAttributedString(quoteMarkdown, fontSize: 15)
         let renderedNS = renderedForPartial.string as NSString
-        let quoteRange = renderedNS.range(of: "引用第一段。\n引用第二段。")
-        expect(quoteRange.location != NSNotFound, "rendered text must contain blockquote paragraphs")
-        if quoteRange.location != NSNotFound {
-            let slice = renderedForPartial.attributedSubstring(from: quoteRange)
+        let mixedRange = renderedNS.range(of: "预测内容 @matt。\n引用第一段。\n引用第二段。")
+        expect(mixedRange.location != NSNotFound, "rendered text must contain prose + blockquote paragraphs")
+        if mixedRange.location != NSNotFound {
+            let slice = renderedForPartial.attributedSubstring(from: mixedRange)
             MarkdownRenderer.writeSelectionToPasteboard(slice, pasteboard: copyBoard)
             let partialPlain = copyBoard.string(forType: .string) ?? ""
             let partialHTML = copyBoard.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let partialRTF = copyBoard.data(forType: .rtf)
             expect(
-                partialPlain == "> 引用第一段。\n> 引用第二段。",
-                "partial selection plain copy must keep `> ` prefixes, got: \(partialPlain.debugDescription)"
+                partialPlain == "预测内容 @matt。\n> 引用第一段。\n> 引用第二段。",
+                "mixed partial selection plain copy must prefix only quoted lines with `> `, got: \(partialPlain.debugDescription)"
             )
             expect(
-                partialHTML.contains("<blockquote") && partialHTML.contains("<p>引用第一段。</p><p>引用第二段。</p></blockquote>"),
-                "partial selection HTML copy must wrap quote lines in <blockquote>, got: \(partialHTML.debugDescription)"
+                partialHTML.contains("<p>预测内容 <a href=\"https://x.com/matt\">@matt</a>。</p><blockquote")
+                    && partialHTML.contains("<p>引用第一段。</p><p>引用第二段。</p></blockquote>"),
+                "mixed partial selection HTML copy must keep links and wrap only quoted lines in <blockquote>, got: \(partialHTML.debugDescription)"
             )
+            if let partialRTF,
+               let decodedRTF = NSAttributedString(rtf: partialRTF, documentAttributes: nil) {
+                var leakedPrivateAttr = false
+                decodedRTF.enumerateAttributes(in: NSRange(location: 0, length: decodedRTF.length), options: []) { attrs, _, _ in
+                    if attrs.keys.contains(where: { $0.rawValue.hasPrefix("WhyText") }) {
+                        leakedPrivateAttr = true
+                    }
+                }
+                expect(!leakedPrivateAttr, "exported RTF must never leak private WhyText attributes")
+            } else {
+                fail("partial selection export must produce decodable RTF")
+            }
         }
 
         // 4b. Typography invariants: uniform size-adaptive line height, asymmetric heading
@@ -1159,6 +1239,50 @@ public enum StateMachineSelfTests {
             emojiExtracted == "2027 will be huge 🚀 inspired by [@Trinkle23897](https://x.com/Trinkle23897).\n\nNext paragraph with [@NatComputSci](https://x.com/NatComputSci).",
             "Firefox tweet pasteboard with emoji img drift must still keep paragraphs and links, got: \(emojiExtracted?.debugDescription ?? "nil")"
         )
+
+        // End-to-end X quote tweet pipeline: pasteboard -> reconciled Markdown -> LLM prompt -> copy export.
+        let quoteTweetHTML = """
+        <div class="r-1ttztb7"><span></span><div class="r-xoduu5"><a href="/matt_is_nice">@matt_is_nice</a></div><span> bet </span><div class="r-xoduu5"><a href="/littmath">@littmath</a></div><span> $200.
+        > Metaculus predicted 2035.
+        > Proved two days later.</span></div>
+        """
+        let quoteTweetPlain = "@matt_is_nice bet @littmath $200.\n> Metaculus predicted 2035.\n> Proved two days later."
+        pasteboard.clearContents()
+        pasteboard.setData(Data(quoteTweetHTML.utf8), forType: .html)
+        pasteboard.setString(quoteTweetPlain, forType: .string)
+        let extractedQuoteTweet = ClipboardSelectionFallbackService.readRichMarkdown(from: pasteboard, baseURL: tweetURL)
+        expect(
+            extractedQuoteTweet == "[@matt_is_nice](https://x.com/matt_is_nice) bet [@littmath](https://x.com/littmath) $200.\n> Metaculus predicted 2035.\n> Proved two days later.",
+            "X quote tweet pasteboard must keep `\n> ` lines and inline mention links, got: \(extractedQuoteTweet?.debugDescription ?? "nil")"
+        )
+        if let extractedQuoteTweet {
+            let quotePrompt = UnifiedTranslationRequest(
+                model: "test-model",
+                sourceText: extractedQuoteTweet,
+                sourceLanguage: "auto",
+                targetLanguage: "简体中文",
+                promptTemplate: SettingsStore.defaultTranslatePromptTemplate,
+                stream: false,
+                includeStructureHint: true,
+                enableReasoning: true
+            ).renderedMessages()
+            expect(
+                quotePrompt.instructions?.contains("引用标记（`> `）") == true
+                    && quotePrompt.userContent.contains("\n> Metaculus predicted 2035.\n> Proved two days later."),
+                "reasoning prompt for quote tweet must preserve `\n> ` lines and instruct model to keep `> ` markers"
+            )
+
+            let translatedQuote = "[@matt_is_nice](https://x.com/matt_is_nice) 打赌 200 美元。\n> Metaculus 预测要到 2035 年。\n> 两天后被证明了。"
+            MarkdownRenderer.writeToPasteboard(translatedQuote, fontSize: bodySize, pasteboard: pasteboard)
+            let copiedQuotePlain = pasteboard.string(forType: .string) ?? ""
+            let copiedQuoteHTML = pasteboard.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            expect(
+                copiedQuotePlain.contains("> Metaculus")
+                    && copiedQuoteHTML.contains("<blockquote")
+                    && copiedQuoteHTML.contains("<a href=\"https://x.com/matt_is_nice\">@matt_is_nice</a>"),
+                "copied quote translation must keep `> ` in plain text and `<blockquote>` + links in HTML"
+            )
+        }
 
         // Rendered floating-panel NSAttributedString for a 3-paragraph translated tweet must keep
         // 3 distinct paragraphs and clickable inline mention links without spurious line breaks.

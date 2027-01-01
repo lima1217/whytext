@@ -63,7 +63,7 @@ Run through applicable items before installing a local build into `/Applications
 - Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
 - Expand 原文 and confirm the panel grows smoothly; collapse it back.
 - Submit a multi-turn follow-up question (`Return` sends, `Esc` dismisses); confirm the answer retains prior turns as conversation context and Copy includes follow-up output.
-- Verify the Copy button writes rich text (RTF preserving bold, headings, lists) into Notes/Pages with a plain-text pasteboard fallback, and crossfades to an accented checkmark briefly on click.
+- Verify both the Copy button and manual `⌘C` selection inside the panel write semantic HTML (`<blockquote>`, lists, links, code), RTF, and structured plain text (`> ` blockquotes, blank-line paragraphs) so pasting into Notes/Notion/Pages preserves native quote bars and pasting into Markdown/plain-text apps preserves `> ` markers, and the Copy button crossfades to an accented checkmark briefly on click.
 - Click the Reasoning re-translate button (`lightbulb`) on a standard result: confirm it re-translates with reasoning enabled, lights up in the accent color (`lightbulb.fill`) while thinking and once finished, and leaves the global 翻译推理模式 menu toggle unchanged.
 - During loading or SSE streaming, the Reasoning and Copy buttons stay adjacent to Pin in a disabled, dimmed state (with Reasoning accented while thinking) and re-enable once generation completes. In manual input or error states, only Pin appears.
 - Click outside the panel to dismiss; enable Pin, click outside, and verify the panel stays open.

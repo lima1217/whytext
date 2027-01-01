@@ -1130,8 +1130,17 @@ public enum RichSelectionMatcher {
         let htmlHasSpuriousLineBreaks = plainBlanks == mdBlanks
             && mdNewlines > plainNewlines
             && !cleanMarkdown.contains("`")
+        let htmlHasMisplacedLinkBreaks = plainBlanks == mdBlanks
+            && plainNewlines == mdNewlines
+            && mdNewlines > 0
+            && !cleanMarkdown.contains("`")
+            && hasLinkAdjacentNewline(in: cleanMarkdown)
 
-        guard plainHasMoreParagraphs || plainHasBlockquotes || plainHasMoreLineBreaks || htmlHasSpuriousLineBreaks else {
+        guard plainHasMoreParagraphs
+            || plainHasBlockquotes
+            || plainHasMoreLineBreaks
+            || htmlHasSpuriousLineBreaks
+            || htmlHasMisplacedLinkBreaks else {
             return cleanMarkdown
         }
 
@@ -1323,6 +1332,21 @@ public enum RichSelectionMatcher {
             }
         }
         return found
+    }
+
+    private static func hasLinkAdjacentNewline(in markdown: String) -> Bool {
+        let links = MarkdownLinkUtils.extractMarkdownLinks(in: markdown)
+        for link in links {
+            if link.range.lowerBound > markdown.startIndex,
+               markdown[markdown.index(before: link.range.lowerBound)] == "\n" {
+                return true
+            }
+            if link.range.upperBound < markdown.endIndex,
+               markdown[link.range.upperBound] == "\n" {
+                return true
+            }
+        }
+        return false
     }
 
     public static func shouldPreferRichCandidate(rich: String, over baseline: String) -> Bool {
