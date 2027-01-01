@@ -1441,7 +1441,7 @@ public enum StateMachineSelfTests {
         expect(mediumStreamingHeight > shortHeight + 120 && mediumStreamingHeight > 400,
                "panel must keep growing past cramped below-selection room (short=\(shortHeight), medium=\(mediumStreamingHeight))")
 
-        // 2. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit.
+        // 2. Finish streaming: indicator row disappears, panel shrinks cleanly to exact fit with zero scroll.
         model.panelState.isLoading = false
         controller.scheduleRefit(force: true)
         await settle(0.25)
@@ -1453,8 +1453,12 @@ public enum StateMachineSelfTests {
                "final height should match exact fitted content height (final=\(mediumFinalHeight), fitting=\(mediumFittingHeight))")
         expect(mediumFinalHeight <= maxHeight + 1,
                "final height must stay within maxHeight (final=\(mediumFinalHeight), max=\(maxHeight))")
+        if let scroll = controller.scrollViewportMetrics() {
+            expect(scroll.documentHeight <= scroll.clipHeight + 2,
+                   "finished non-overflowing result should display completely without scrolling (doc=\(scroll.documentHeight), clip=\(scroll.clipHeight))")
+        }
 
-        // 3. Very long content: panel clamps cleanly at placement.maxHeight without overflowing.
+        // 3. Very long content: panel clamps cleanly at placement.maxHeight and enables internal scrolling.
         let hugeText = (1...30).map { idx in
             "第 \(idx) 段超长译文：当内容明显超出当前屏幕在生长方向上的可用高度时，结果浮窗应当停在最大高度上限并启用内部滚动，不裁切底部追问栏。"
         }.joined(separator: "\n\n")
@@ -1463,6 +1467,10 @@ public enum StateMachineSelfTests {
         let clampedHeight = controller.currentFrame?.height ?? 0
         expect(abs(clampedHeight - maxHeight) <= 2,
                "overlong content must clamp cleanly to placement.maxHeight (clamped=\(clampedHeight), max=\(maxHeight))")
+        if let scroll = controller.scrollViewportMetrics() {
+            expect(scroll.documentHeight > scroll.clipHeight + 20,
+                   "overlong content must remain scrollable inside clamped panel (doc=\(scroll.documentHeight), clip=\(scroll.clipHeight))")
+        }
 
         controller.close()
         await settle(0.2)

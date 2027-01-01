@@ -979,6 +979,29 @@ enum WhyTextCoreSmokeTests {
         let grown = above.frame(for: CGSize(width: 300, height: 300))
         expect(grown.minY == 126 && grown.minY >= nearBottom.maxY, "growing upward keeps the bottom edge fixed, clear of the text")
 
+        // Cramped-below selection (~252pt below): short fits stay below the selection,
+        // while taller streamed results clamp to bottom margin and keep expanding.
+        let lowerHalf = CGRect(x: 400, y: 268, width: 120, height: 18)
+        let crampedBelow = PanelPlacement.make(anchor: lowerHalf, visibleFrame: screen, preferredMaxHeight: 560)
+        expect(crampedBelow.growth == .down && crampedBelow.maxHeight == 560,
+               "cramped below keeps full screen-capped maxHeight instead of truncating at 252pt")
+        let fitsBelow = crampedBelow.frame(for: CGSize(width: 300, height: 180))
+        expect(fitsBelow.maxY == 260, "short result stays anchored below lower-half selection")
+        let expandsPastBelow = crampedBelow.frame(for: CGSize(width: 300, height: 500))
+        expect(expandsPastBelow.height == 500 && expandsPastBelow.minY == 8,
+               "tall result slides upward from bottom margin instead of freezing at 252pt")
+
+        // Flipped-above selection that outgrows room above clamps top to top margin.
+        let compactScreen = CGRect(x: 0, y: 0, width: 1440, height: 600)
+        let crampedAbove = PanelPlacement.make(
+            anchor: CGRect(x: 400, y: 100, width: 60, height: 18),
+            visibleFrame: compactScreen,
+            preferredMaxHeight: 560
+        )
+        let expandsPastAbove = crampedAbove.frame(for: CGSize(width: 300, height: 520))
+        expect(crampedAbove.growth == .up && expandsPastAbove.height == 520 && expandsPastAbove.maxY == 592,
+               "upward growth clamps top to screen margin instead of clipping")
+
         let rightEdge = CGRect(x: 1400, y: 500, width: 30, height: 18)
         let clamped = PanelPlacement.make(anchor: rightEdge, visibleFrame: screen, preferredMaxHeight: 560)
             .frame(for: CGSize(width: 400, height: 100))
@@ -992,6 +1015,10 @@ enum WhyTextCoreSmokeTests {
         let dragged = below.moved(to: CGRect(x: 100, y: 300, width: 300, height: 120), preferredMaxHeight: 560)
         expect(dragged.frame(for: CGSize(width: 300, height: 200)) == CGRect(x: 100, y: 220, width: 300, height: 200),
                "after a drag, growth continues from the dragged position")
+        let draggedNearBottom = below.moved(to: CGRect(x: 100, y: 40, width: 300, height: 140), preferredMaxHeight: 560)
+        let draggedGrown = draggedNearBottom.frame(for: CGSize(width: 300, height: 480))
+        expect(draggedGrown.height == 480 && draggedGrown.minY == 8,
+               "dragging near the bottom edge does not trap later growth at the remaining height")
 
         let bubble = CGRect(x: 470, y: 495, width: 120, height: 28)
         let origin = below.origin(for: CGSize(width: 300, height: 120), emergingFrom: bubble)

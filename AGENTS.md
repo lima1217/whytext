@@ -26,5 +26,5 @@ macOS menu bar utility (SwiftUI `MenuBarExtra` + AppKit non-activating `NSPanel`
 
 ## Releasing
 
-- Local install to `/Applications/WhyText.app` (preserves TCC grants via stable code-signing identity): `scripts/build-app.sh --install`. When finishing a user-facing fix that the user will test in the running app, run `--install` so `/Applications/WhyText.app` does not lag behind repo `HEAD`.
+- Local install to `/Applications/WhyText.app` (preserves TCC grants via stable code-signing identity): `scripts/build-app.sh --install`. When finishing a user-facing fix that the user will test in the running app, commit first and then run `--install` so `/Applications/WhyText.app`'s stamped `WhyTextGitCommit` matches repo `HEAD`.
 - GitHub release: `scripts/release.sh` (run with `--dry-run` first; see script header for arguments).

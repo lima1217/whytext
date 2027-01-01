@@ -34,6 +34,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let preferredScreenHeightFraction: CGFloat = 0.78
     private let minHeight: CGFloat = 60
     private let streamingResizeInterval: TimeInterval = 0.05
+    private static let isDebugLoggingEnabled = ProcessInfo.processInfo.environment["WHYTEXT_DEBUG_PANEL"] == "1"
 
     var currentFrame: NSRect? {
         targetFrame ?? panel?.frame
@@ -47,6 +48,24 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         guard let hostingView = panel?.contentView as? NSHostingView<AnyView> else { return nil }
         hostingView.layoutSubtreeIfNeeded()
         return hostingView.fittingSize
+    }
+
+    func scrollViewportMetrics() -> (clipHeight: CGFloat, documentHeight: CGFloat)? {
+        guard let root = panel?.contentView else { return nil }
+        func findScrollView(in view: NSView) -> NSScrollView? {
+            if let sv = view as? NSScrollView { return sv }
+            for sub in view.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+        guard let sv = findScrollView(in: root), let doc = sv.documentView else { return nil }
+        return (sv.contentView.bounds.height, doc.bounds.height)
+    }
+
+    private func debugLog(_ message: @autoclosure () -> String) {
+        guard Self.isDebugLoggingEnabled else { return }
+        fputs("[WhyTextPanel] \(message())\n", stderr)
     }
 
     /// Shows the panel beside `selectionRect` (Accessibility coordinates), or beside
@@ -84,6 +103,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let size = fittingSize(of: hostingView, placement: placement)
         let finalFrame = placement.frame(for: size)
         targetFrame = finalFrame
+        debugLog("show growth=\(placement.growth) fixedY=\(Int(placement.fixedEdgeY)) maxH=\(Int(placement.maxHeight)) frame=\(finalFrame)")
 
         // Slide away from the text, or fly out of the bubble.
         let startOrigin: NSPoint
@@ -233,11 +253,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         if !force, target.height >= placement.maxHeight - 1 { return }
 
         hostingView.layoutSubtreeIfNeeded()
-        let frame = placement.frame(for: fittingSize(of: hostingView, placement: placement))
+        let fitted = fittingSize(of: hostingView, placement: placement)
+        let frame = placement.frame(for: fitted)
         guard abs(target.width - frame.width) > 1 || abs(target.height - frame.height) > 1
             || abs(target.minY - frame.minY) > 1 else { return }
         targetFrame = frame
         lastResizeTime = CFAbsoluteTimeGetCurrent()
+        debugLog("refit force=\(force) fitted=\(Int(fitted.width))x\(Int(fitted.height)) maxH=\(Int(placement.maxHeight)) frame=\(frame)")
         PanelTooltipController.shared.dismissAll()
         // Glide, even mid-present: the animation retargets instead of waiting.
         PanelChromeMotion.resize(panel: panel, to: frame)

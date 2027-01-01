@@ -15,6 +15,7 @@ Semantic review rubric for UI and copy diffs. Static lint and invariant checks l
 - **Progressive disclosure with live state summaries**: encapsulate infrequent or power-user settings (prompt templates, raw base URLs/wire protocols, Accessibility diagnostics) inside a `DisclosureGroup` whose header surfaces a compact summary of the active configuration so state stays scannable while collapsed.
 - **Exhaustive UI state coverage**: every new view or flow handles empty, loading, error, and missing-TCC-permission states, or documents in the diff why a state is unreachable.
 - **Non-activating panel hover & tooltips**: never use SwiftUI `.onHover` in `.nonactivatingPanel` surfaces or shared controls embedded in them — use `onActiveAlwaysHover` / `ActiveAlwaysHoverTracker` (`NSTrackingArea` with `.activeAlways`). Every interactive `.nonactivatingPanel` must set `allowsToolTipsWhenApplicationIsInactive = true`; titlebar accessory icon buttons must use `TitlebarIconButton` + `PanelTooltipController` (never raw `.help(...)`) so hover feedback and tooltips work while the host app stays active and over disabled states.
+- **Floating panel sizing & placement**: changes to `PanelPlacement`, `FloatingPanelController`, `FloatingPanelView`, or `MarkdownTextView` sizing must verify cramped-edge anchors (`.down`, `.up`, and post-drag `moved`), streaming `onFinished` height settle (reclaiming transient streaming chrome with zero scroll when below `maxHeight`), and `UISnapshotHarness` pre-layout `fittingSize` renders.
 
 ## Rich Selection & Markdown Pipeline
 
