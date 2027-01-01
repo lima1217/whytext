@@ -1091,6 +1091,52 @@ public enum StateMachineSelfTests {
                 && tweetPrompt.instructions?.contains("保留原文中的 Markdown 行内链接") == true,
             "multi-paragraph tweet with links must carry both paragraph-structure and link-preservation hints"
         )
+
+        // Firefox tweet with `<img alt="🚀">` emoji present in plainText but absent from HTML.
+        let emojiTweetHTML = """
+        <div class="r-1ttztb7"><span>2027 will be huge <img alt="🚀" src="https://abs.twimg.com/emoji.svg"> inspired by </span><div class="r-xoduu5"><a href="/Trinkle23897">@Trinkle23897</a></div><span>.
+
+        Next paragraph with </span><div class="r-xoduu5"><a href="/NatComputSci">@NatComputSci</a></div><span>.</span></div>
+        """
+        let emojiTweetPlain = "2027 will be huge 🚀 inspired by @Trinkle23897.\n\nNext paragraph with @NatComputSci."
+        pasteboard.clearContents()
+        pasteboard.setData(Data(emojiTweetHTML.utf8), forType: .html)
+        pasteboard.setString(emojiTweetPlain, forType: .string)
+        let emojiExtracted = ClipboardSelectionFallbackService.readRichMarkdown(from: pasteboard, baseURL: tweetURL)
+        expect(
+            emojiExtracted == "2027 will be huge 🚀 inspired by [@Trinkle23897](https://x.com/Trinkle23897).\n\nNext paragraph with [@NatComputSci](https://x.com/NatComputSci).",
+            "Firefox tweet pasteboard with emoji img drift must still keep paragraphs and links, got: \(emojiExtracted?.debugDescription ?? "nil")"
+        )
+
+        // Rendered floating-panel NSAttributedString for a 3-paragraph translated tweet must keep
+        // 3 distinct paragraphs and clickable inline mention links without spurious line breaks.
+        let translatedTweet = """
+        2027 年将是科学领域中启发式学习之年。受 [@Trinkle23897](https://x.com/Trinkle23897) 和 [@MilesCranmer](https://x.com/MilesCranmer) 启发。
+
+        我使用了发表于 [@NatComputSci](https://x.com/NatComputSci) 的数据集。
+
+        这对科学意义重大。
+        """
+        let renderedTweet = MarkdownRenderer.renderNSAttributedString(translatedTweet, fontSize: bodySize)
+        let renderedParagraphs = renderedTweet.string.components(separatedBy: "\n").filter { !$0.isEmpty }
+        expect(
+            renderedParagraphs.count == 3,
+            "rendered tweet must preserve 3 distinct paragraphs without spurious mention breaks, got \(renderedParagraphs.count): \(renderedTweet.string.debugDescription)"
+        )
+        var renderedLinks: [String] = []
+        renderedTweet.enumerateAttribute(.link, in: NSRange(location: 0, length: renderedTweet.length)) { value, _, _ in
+            if let url = value as? URL {
+                renderedLinks.append(url.absoluteString)
+            }
+        }
+        expect(
+            renderedLinks == [
+                "https://x.com/Trinkle23897",
+                "https://x.com/MilesCranmer",
+                "https://x.com/NatComputSci",
+            ],
+            "rendered tweet must preserve all 3 clickable mention links, got: \(renderedLinks)"
+        )
     }
 
     // MARK: - Non-activating hover & tooltip invariants

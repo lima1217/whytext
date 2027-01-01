@@ -582,7 +582,8 @@ public enum HTMLToMarkdownConverter {
                         let styleDecls = parsed.attributes["style"]
                             .map { parseStyleDeclarations(decodeEntities($0)) } ?? [:]
                         let resolvedWhiteSpace = resolveWhiteSpaceMode(
-                            styleValue: styleDecls["white-space"],
+                            whiteSpaceValue: styleDecls["white-space"],
+                            whiteSpaceCollapseValue: styleDecls["white-space-collapse"],
                             inherited: effectiveWhiteSpace()
                         )
                         let isInlineDisplay = isInlineDisplayValue(styleDecls["display"])
@@ -915,20 +916,36 @@ public enum HTMLToMarkdownConverter {
     }
 
     private static func resolveWhiteSpaceMode(
-        styleValue: String?,
+        whiteSpaceValue: String?,
+        whiteSpaceCollapseValue: String?,
         inherited: WhiteSpaceMode
     ) -> WhiteSpaceMode {
-        guard let styleValue else { return inherited }
-        switch styleValue {
-        case "pre", "pre-wrap", "break-spaces":
-            return .preWrap
-        case "pre-line":
-            return .preLine
-        case "normal", "nowrap", "initial":
-            return .normal
-        default:
-            return inherited
+        var mode = inherited
+        if let whiteSpaceValue {
+            switch whiteSpaceValue {
+            case "pre", "pre-wrap", "break-spaces":
+                mode = .preWrap
+            case "pre-line":
+                mode = .preLine
+            case "normal", "nowrap", "initial":
+                mode = .normal
+            default:
+                break
+            }
         }
+        if let whiteSpaceCollapseValue {
+            switch whiteSpaceCollapseValue {
+            case "preserve", "break-spaces":
+                mode = .preWrap
+            case "preserve-breaks":
+                mode = .preLine
+            case "collapse":
+                mode = .normal
+            default:
+                break
+            }
+        }
+        return mode
     }
 
     private static func isInlineDisplayValue(_ styleValue: String?) -> Bool {
@@ -1131,29 +1148,30 @@ public enum RichSelectionMatcher {
             var formatted: String
         }
 
+        var mdScalars: [UnicodeScalar] = []
+        mdScalars.reserveCapacity(markdown.unicodeScalars.count)
         var linkSpans: [LinkSpan] = []
         linkSpans.reserveCapacity(links.count)
 
-        var mdScalarCount = 0
         var cursor = markdown.startIndex
         for link in links {
             if cursor < link.range.lowerBound {
-                mdScalarCount += normalizedNonWhitespaceScalars(in: markdown[cursor..<link.range.lowerBound]).count
+                mdScalars.append(contentsOf: normalizedNonWhitespaceScalars(in: markdown[cursor..<link.range.lowerBound]))
             }
             let labelScalars = normalizedNonWhitespaceScalars(in: link.label[...])
             guard !labelScalars.isEmpty else { return nil }
-            let startOffset = mdScalarCount
-            mdScalarCount += labelScalars.count
+            let startOffset = mdScalars.count
+            mdScalars.append(contentsOf: labelScalars)
             linkSpans.append(LinkSpan(
                 startOffset: startOffset,
-                endOffset: mdScalarCount,
+                endOffset: mdScalars.count,
                 expectedScalars: labelScalars,
                 formatted: link.formatted
             ))
             cursor = link.range.upperBound
         }
         if cursor < markdown.endIndex {
-            mdScalarCount += normalizedNonWhitespaceScalars(in: markdown[cursor..<markdown.endIndex]).count
+            mdScalars.append(contentsOf: normalizedNonWhitespaceScalars(in: markdown[cursor..<markdown.endIndex]))
         }
 
         // Index normalized non-whitespace scalars in `plainText` back to String indices.
@@ -1164,7 +1182,7 @@ public enum RichSelectionMatcher {
         }
 
         var plainPositions: [PlainScalarPos] = []
-        plainPositions.reserveCapacity(mdScalarCount)
+        plainPositions.reserveCapacity(mdScalars.count)
         var plainIndex = plainText.startIndex
         while plainIndex < plainText.endIndex {
             let nextIndex = plainText.unicodeScalars.index(after: plainIndex)
@@ -1175,26 +1193,92 @@ public enum RichSelectionMatcher {
             plainIndex = nextIndex
         }
 
-        guard plainPositions.count == mdScalarCount else { return nil }
+        guard !plainPositions.isEmpty else { return nil }
 
-        // Verify every link span matches identically and does not cross a newline.
-        var replacements: [(range: Range<String.Index>, formatted: String)] = []
-        replacements.reserveCapacity(linkSpans.count)
-        for span in linkSpans {
-            guard span.startOffset >= 0, span.endOffset <= plainPositions.count, span.startOffset < span.endOffset else {
-                return nil
+        func matches(span: LinkSpan, at plainOffset: Int) -> Bool {
+            guard plainOffset >= 0,
+                  plainOffset + span.expectedScalars.count <= plainPositions.count else {
+                return false
             }
             for i in 0..<span.expectedScalars.count {
-                if plainPositions[span.startOffset + i].scalar != span.expectedScalars[i] {
-                    return nil
+                if plainPositions[plainOffset + i].scalar != span.expectedScalars[i] {
+                    return false
                 }
             }
-            let startIdx = plainPositions[span.startOffset].start
-            let endIdx = plainPositions[span.endOffset - 1].end
-            if plainText[startIdx..<endIdx].contains("\n") {
-                return nil
+            let startIdx = plainPositions[plainOffset].start
+            let endIdx = plainPositions[plainOffset + span.expectedScalars.count - 1].end
+            return !plainText[startIdx..<endIdx].contains("\n")
+        }
+
+        func contextScore(span: LinkSpan, at plainOffset: Int) -> Int {
+            let window = 6
+            var score = 0
+            for back in 1...window {
+                let mdIdx = span.startOffset - back
+                let plIdx = plainOffset - back
+                guard mdIdx >= 0, plIdx >= 0 else { break }
+                if mdScalars[mdIdx] == plainPositions[plIdx].scalar {
+                    score += 1
+                }
             }
+            for fwd in 0..<window {
+                let mdIdx = span.endOffset + fwd
+                let plIdx = plainOffset + span.expectedScalars.count + fwd
+                guard mdIdx < mdScalars.count, plIdx < plainPositions.count else { break }
+                if mdScalars[mdIdx] == plainPositions[plIdx].scalar {
+                    score += 1
+                }
+            }
+            return score
+        }
+
+        // Align every link in order: exact-offset fast path when lengths match, falling back
+        // to context-scored forward alignment so minor drift (e.g. `<img alt="🚀">` emojis in
+        // plainText absent from HTML Markdown) never blocks paragraph recovery.
+        let exactLengthMatch = plainPositions.count == mdScalars.count
+        var replacements: [(range: Range<String.Index>, formatted: String)] = []
+        replacements.reserveCapacity(linkSpans.count)
+        var minPlainOffset = 0
+        var drift = 0
+
+        for span in linkSpans {
+            let matchedOffset: Int?
+            if exactLengthMatch && matches(span: span, at: span.startOffset) {
+                matchedOffset = span.startOffset
+            } else {
+                let expectedOffset = max(minPlainOffset, span.startOffset + drift)
+                let maxStart = plainPositions.count - span.expectedScalars.count
+                var bestOffset: Int?
+                var bestScore = -1
+                var bestDistance = Int.max
+
+                if minPlainOffset <= maxStart {
+                    for candidate in minPlainOffset...maxStart {
+                        guard matches(span: span, at: candidate) else { continue }
+                        let score = contextScore(span: span, at: candidate)
+                        let distance = abs(candidate - expectedOffset)
+                        if score > bestScore || (score == bestScore && distance < bestDistance) {
+                            bestScore = score
+                            bestDistance = distance
+                            bestOffset = candidate
+                        }
+                    }
+                }
+                // Require at least some surrounding context match (or a very close offset when
+                // the link sits at the start/end of a short snippet) to prevent false matches.
+                if let candidate = bestOffset, bestScore > 0 || bestDistance <= 4 {
+                    matchedOffset = candidate
+                } else {
+                    matchedOffset = nil
+                }
+            }
+
+            guard let offset = matchedOffset else { return nil }
+            let startIdx = plainPositions[offset].start
+            let endIdx = plainPositions[offset + span.expectedScalars.count - 1].end
             replacements.append((range: startIdx..<endIdx, formatted: span.formatted))
+            drift = offset - span.startOffset
+            minPlainOffset = offset + span.expectedScalars.count
         }
 
         var output = ""

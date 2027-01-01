@@ -220,6 +220,90 @@ enum WhyTextCoreSmokeTests {
             "unrelated plainText must leave HTML Markdown untouched"
         )
 
+        // Reconciliation invariant matrix: every web DOM + plainText pair must preserve all
+        // HTML links, never regress paragraph structure, be idempotent, and reject unrelated text.
+        let emojiTweetHTML = """
+        <div class="r-1ttztb7"><span>2027 will be huge <img alt="🚀" src="https://abs.twimg.com/emoji.svg"> inspired by </span><div class="r-xoduu5"><a href="https://x.com/Trinkle23897">@Trinkle23897</a></div><span>.
+
+        Next paragraph with </span><div class="r-xoduu5"><a href="https://x.com/NatComputSci">@NatComputSci</a></div><span> <img alt="🔥" src="https://abs.twimg.com/emoji2.svg"> results.</span></div>
+        """
+        let emojiTweetPlain = "2027 will be huge 🚀 inspired by @Trinkle23897.\n\nNext paragraph with @NatComputSci 🔥 results."
+        let emojiTweetExpected = "2027 will be huge 🚀 inspired by [@Trinkle23897](https://x.com/Trinkle23897).\n\nNext paragraph with [@NatComputSci](https://x.com/NatComputSci) 🔥 results."
+
+        let preCollapseHTML = "<div style=\"white-space-collapse: preserve-breaks;\">Para one   here.\n\nPara two with <a href=\"https://example.com\">link</a>.</div>"
+        expect(
+            HTMLToMarkdownConverter.convert(preCollapseHTML) == "Para one here.\n\nPara two with [link](https://example.com).",
+            "CSS Text 4 white-space-collapse: preserve-breaks preserves paragraph breaks"
+        )
+
+        let reconciliationFixtures: [(name: String, html: String, baseURL: URL?, plain: String, expected: String)] = [
+            (
+                "x-chrome-inlined-css",
+                xTweetChromeHTML,
+                URL(string: "https://x.com/chenru_duan/status/2138813105027285353"),
+                xTweetPlainText,
+                xTweetExpected
+            ),
+            (
+                "x-firefox-class-only",
+                xTweetFirefoxHTML,
+                URL(string: "https://x.com/chenru_duan/status/2138813105027285353"),
+                xTweetPlainText,
+                xTweetExpected
+            ),
+            (
+                "x-firefox-emoji-img-drift",
+                emojiTweetHTML,
+                nil,
+                emojiTweetPlain,
+                emojiTweetExpected
+            ),
+            (
+                "single-para-inline-div",
+                singleParaHTML,
+                nil,
+                "Inspired by @Trinkle23897 today.",
+                "Inspired by [@Trinkle23897](https://x.com/Trinkle23897) today."
+            ),
+            (
+                "linked-list-not-flattened-by-plain",
+                "<p>See <a href=\"https://example.com/docs\">Docs</a></p><ul><li>First rule</li><li>Second rule</li></ul>",
+                nil,
+                "See Docs\n\nFirst rule\n\nSecond rule",
+                "See [Docs](https://example.com/docs)\n\n- First rule\n- Second rule"
+            ),
+            (
+                "linked-code-fence-preserved",
+                "<p>See <a href=\"https://example.com\">Spec</a></p><pre><code>let x = 1\nlet y = 2</code></pre>",
+                nil,
+                "See Spec\n\nlet x = 1\n\nlet y = 2",
+                "See [Spec](https://example.com)\n\n```\nlet x = 1\nlet y = 2\n```"
+            ),
+        ]
+
+        for fixture in reconciliationFixtures {
+            let htmlMarkdown = HTMLToMarkdownConverter.convert(fixture.html, baseURL: fixture.baseURL)
+            let reconciled = RichSelectionMatcher.reconcileWithPlainText(markdown: htmlMarkdown, plainText: fixture.plain)
+            expect(
+                reconciled == fixture.expected,
+                "reconcile fixture \(fixture.name): unexpected result: \(reconciled.debugDescription)"
+            )
+            expect(
+                MarkdownLinkUtils.countMarkdownLinks(in: reconciled) == MarkdownLinkUtils.countMarkdownLinks(in: htmlMarkdown),
+                "reconcile fixture \(fixture.name): must preserve every HTML link"
+            )
+            let secondPass = RichSelectionMatcher.reconcileWithPlainText(markdown: reconciled, plainText: fixture.plain)
+            expect(
+                secondPass == reconciled,
+                "reconcile fixture \(fixture.name): reconciliation must be idempotent"
+            )
+            let unrelated = "Unrelated clipboard text.\n\nSecond unrelated paragraph."
+            expect(
+                RichSelectionMatcher.reconcileWithPlainText(markdown: htmlMarkdown, plainText: unrelated) == htmlMarkdown,
+                "reconcile fixture \(fixture.name): unrelated plainText must never overwrite HTML Markdown"
+            )
+        }
+
         // AttributedString converter merges contiguous runs with the same URL.
         let attributed = NSMutableAttributedString(string: "See Rust lang now.\u{2029}Next para.")
         let url = URL(string: "https://www.rust-lang.org")!

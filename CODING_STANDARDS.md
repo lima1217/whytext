@@ -19,6 +19,7 @@ Semantic review rubric for UI and copy diffs. Static lint and invariant checks l
 ## Rich Selection & Markdown Pipeline
 
 - **Monotonic rich-selection matching**: changes to `HTMLToMarkdownConverter`, `RichSelectionMatcher`, `SelectionReader`, `ClipboardSelectionFallbackService`, or `MarkdownDisplayNormalizer` must preserve structure monotonicity (links > Markdown list items > paragraph breaks), antisymmetry, and browser-AX drift resilience (flattened inline bullets/numbers, curly vs. straight quotes). Update the fixture matrix in `WhyTextCoreSmokeTests` and the end-to-end `NSPasteboard` → `MarkdownRenderer` contract test in `StateMachineSelfTests.swift` whenever adding a new HTML/Markdown structure or selection heuristic.
+- **CSS-aware HTML conversion & link-preserving reconciliation**: `HTMLToMarkdownConverter` must honor inherited inline CSS `white-space` / `white-space-collapse` (preserving literal newlines in `pre-wrap`/`pre-line` prose without emitting code fences) and `display: inline*` / `contents` (suppressing block breaks on inline-styled `<div>` wrappers). Never short-circuit `plainText` paragraph checks merely because HTML contains links: route HTML/RTF clipboard extraction and AX-to-clipboard upgrades through `RichSelectionMatcher.reconcileWithPlainText` so browsers that omit computed styles (e.g. Firefox) or have minor DOM-vs-text drift (e.g. `<img alt="🚀">`) still recover paragraph breaks and inline flow without dropping links or overwriting Markdown lists/code fences.
 
 ## Persistence Backward Compatibility
 

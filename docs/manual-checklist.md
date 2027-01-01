@@ -57,6 +57,7 @@ Run through applicable items before installing a local build into `/Applications
 
 - Select text in a native AppKit text view (e.g., TextEdit) and trigger the hotkey; repeat in a browser (WebKit/Chromium).
 - Select a web heading followed by a bulleted or numbered list (e.g., docs page `<h2>` + `<ul><li>`) in Chromium/WebKit: confirm the translated result renders proper hanging-indent list items rather than collapsing bullets into a single paragraph.
+- Select a multi-paragraph social post that uses `white-space: pre-wrap` and inline `@mention` links (e.g., X/Twitter) in Chromium, WebKit, or Firefox: confirm the translated result preserves all paragraph breaks and keeps `@mention` links inline without spurious line breaks.
 - Title bar displays result actions (Star for short terms, Reasoning re-translate, Copy) beside Pin on the trailing edge. Source text, rendered output, loading skeleton, errors, and manual input reside in rounded cards (no nested cards).
 - Hovering the trailing title bar buttons while the host app remains active shows a warm rounded hover plate with brighter icon ink and displays a floating tooltip above each button (flipping below near the top screen edge, switching immediately when gliding between sibling buttons, updating live on click, and still explaining disabled states such as 模型正在思考…).
 - Translate English text and confirm automatic routing selects 简体中文; translate Chinese text and confirm it selects English.
